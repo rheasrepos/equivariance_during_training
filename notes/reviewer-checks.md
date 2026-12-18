@@ -64,6 +64,8 @@ All times are step minus t50 (negative = before held-out accuracy passes 50%). O
 
 ## Normalized (scale-free) defect timing (Dec 18, construction_sweep.npz 'normalized|train|test', defect_lib30.onset, 50%)
 
+Note (Dec 18 code review): this section was added by hand, not by reviewer_checks.py, which rewrites this file; rerunning that script deletes it. The normalized defect equals the wrong-answers-only defect (notes/review2-checks.md) with each pair rescaled, since centering the margins cancels the correct answer's score; the 50% onsets below match that table exactly.
+
 | run | onset - t50 (k) |
 |---|---|
 | zp113_tf_s0 | -0.36 |

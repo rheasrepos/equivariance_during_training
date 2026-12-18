@@ -303,11 +303,11 @@ The defect, in contrast, uses only the group table and the training pairs' score
 \paragraph{Robustness and a simpler baseline.} %
 Three checks on the same runs, chosen after a review of a draft, are in Appendix~\ref{app:posthoc} (Table~\ref{tab:reviewer}). %
 The split does not come from the hindsight in the onset rule: with a fixed cutoff, the transformer's defect drops below 0.75 1.1--3.5k steps before $t_{50}$ and the 40\% MLP's 0.3--0.7k steps after it (5/5 seeds each). %
-It also holds on held-out pairs whose swap $(b,a)$ was not trained either, and for the scale-free normalized defect, which keeps only the shape of each pair's margins: that version is half done 0.4--2.6k steps before $t_{50}$ in the transformer (4 seeds with data) and 1.2--2.3k steps after it in the 40\% MLP (5/5). %
+It also holds on held-out pairs whose swap $(b,a)$ was not trained either. %
 The defect is not, however, an earlier signal than the held-out loss. %
 In the transformer, the mean held-out loss is also half done before $t_{50}$ (0.7--2.6k steps, depending on the onset rule), before the defect in 2 of 5 seeds under the rule in Table~\ref{tab:reviewer} and at or before it in all 5 under the rule in Table~\ref{tab:main}. %
 What separates the architectures is that the held-out loss is half done at or before $t_{50}$ in every setting, while the defect is half done before it only in the transformer.
-The split is also not just confidence in the correct answer: computed on the wrong answers only (the correct slot removed), the defect is half done 0.4--2.6k steps before $t_{50}$ in the transformer and 0.7--2.9k steps after it in both MLP settings. %
+The split is also not just confidence in the correct answer or the scale of the scores: computed on the wrong answers only (the correct slot removed), the defect is half done 0.4--2.6k steps before $t_{50}$ in the transformer and 0.7--2.9k steps after it in both MLP settings. The scale-free normalized defect gives the same split, but it is not an independent check: z-scoring the margins cancels the correct answer's score, so it is this wrong-answers measure with each pair rescaled. %
 Almost all of the held-out defect is spread among the held-out pairs themselves, and the mismatch between the training and held-out averages is at most 0.002 after grokking. %
 
 \paragraph{Post hoc checks.} %
@@ -413,8 +413,8 @@ In the MLPs, the neurons' activity is halfway to depending on the answer alone b
 The defect and its per-answer certificate need only the group's table, not the circuit. In the transformer, rewarding the symmetry speeds up grokking only with weight decay, while removing few-frequency output structure blocks it, in the settings tested here. %
 Accuracy says whether a network's answers are right. The defect and certificate say whether those answers follow one shared rule, and the two can come apart. %
 
-\section*{AI-use statement}
-I used AI extensively on this project, as the course policy allows with disclosure. Claude (Claude Code and Cowork, on my personal Pro plan) wrote most of the code and figure scripts with me, ran analyses, drafted the definitions in Section~\ref{sec:method}, filled in numbers from the repository, set up the report's scaffold, helped plan my timeline, and suggested edits and wording for concision and clarity, which I revised and checked. I also used Claude as a sounding board while choosing the specific measures. AI was not used to choose the research question, its motivation, the tasks and models, or the idea of measuring how far a network is from the group rule during training, all of which come from my approved proposal. I set the pass rules for the confirmation runs before running them and ran all PyTorch training. Near the deadline, I used ChatGPT, Gemini and Stanford's AI peer review tool (paperreview.ai) as external reviewers. Their suggestions shaped the cuts, the robustness checks in Appendix~\ref{app:posthoc}, and some framing. I used Grammarly for spelling and grammar. I am responsible for all claims in this report. %
+\vspace{-1.2\baselineskip}\section*{AI-use statement}\vspace{-0.4\baselineskip}
+I used AI extensively on this project, as the course policy allows with disclosure. Claude (Claude Code and Cowork, on my personal Pro plan) wrote most of the code and figure scripts with me, ran analyses, drafted the definitions in Section~\ref{sec:method}, filled in numbers from the repository, set up the report's scaffold, helped plan my timeline, and suggested edits and wording for concision and clarity, which I revised and checked. I also used Claude as a sounding board while choosing the specific measures. AI was not used to choose the research question, its motivation, the tasks and models, or the idea of measuring how far a network is from the group rule during training, all of which come from my approved proposal. I made the final design choices, including the controls. My Claude settings had me fix pass rules before each confirmation run and made Claude pause for my decision on detailed hyperparameter or architecture choices. I ran all PyTorch training. Near the deadline, I used ChatGPT, Gemini and Stanford's AI peer review tool (paperreview.ai) as external reviewers. Their suggestions shaped the cuts, the robustness checks in Appendix~\ref{app:posthoc}, and some framing. I used Grammarly for spelling and grammar. I am responsible for all claims in this report. %
 
 \bibliographystyle{plainnat}
 \bibliography{refs}
@@ -617,19 +617,19 @@ Under Table~\ref{tab:main}'s onset rule, the transformer's held-out loss is half
 
 \begin{table}[h]
 \centering
-\caption{Robustness checks, addition mod 113, 5 seeds per setting (median [range], k steps relative to $t_{50}$; negative = before). Swap-disjoint onsets are relative to that subset's own 50\% accuracy step. Every onset here uses one rule for all measures and all 5 seeds: the level runs from the value when the training pairs are first memorized to the post-grokking median (explore/defect\_lib30.py). Table~\ref{tab:main} instead starts from the median over steps 500--3{,}000 and counts only onsets after step 3{,}000, which leaves 3 measurable MLP 40\% seeds, so its defect onsets differ (MLP 40\%: $+1.1$; control: $+0.6$). Under that rule the defect rows here reproduce Table~\ref{tab:main} (notes/reviewer-checks-table2rule.md).}\label{tab:reviewer}
+\caption{Robustness checks, addition mod 113, 5 seeds per setting (median [range], k steps relative to $t_{50}$; negative = before). Swap-disjoint onsets are relative to that subset's own 50\% accuracy step. Every onset here uses one rule for all measures and all 5 seeds: the level runs from the value when the training pairs are first memorized to the post-grokking median (explore/defect\_lib30.py). Table~\ref{tab:main} instead starts from the median over steps 500--3{,}000 and counts only onsets after step 3{,}000, which leaves 3 measurable MLP 40\% seeds, so its defect onsets differ (MLP 40\%: $+1.1$; control: $+0.6$). Under that rule the defect rows here reproduce Table~\ref{tab:main} (notes/reviewer-checks-table2rule.md). $^{*}$The wrong-answers-only defect of Table~\ref{tab:review2} with each pair rescaled, so not an independent check.}\label{tab:reviewer}
 \small
 \begin{tabular}{lccc}
 \toprule
  & Transformer (30\%) & MLP (40\%) & MLP (30\%, control) \\
 \midrule
 defect $<0.9$ & $-3.0$ [$-5.3$, $-2.7$] & $-0.1$ [$-0.2$, $+0.1$] & $-1.0$ [$-1.2$, $-0.9$] \\
-defect $<0.75$ & $-1.9$ [$-3.5$, $-1.1$] & $+0.6$ [$+0.3$, $+0.7$] & $-0.1$ [$-0.3$, $+0.6$] \\
-defect 50\% onset & $-1.2$ [$-2.6$, $-0.7$] & $+1.3$ [$+0.8$, $+1.6$] & $+1.0$ [$+0.5$, $+2.0$] \\
+defect $<0.75$ & $-1.9$ [$-3.5$, $-1.1$] & $+0.6$ [$+0.3$, $+0.7$] & $-0.2$ [$-0.3$, $+0.6$] \\
+defect 50\% onset & $-1.2$ [$-2.6$, $-0.7$] & $+1.3$ [$+0.9$, $+1.6$] & $+1.0$ [$+0.5$, $+2.0$] \\
 held-out loss 10\% / 50\% & $-3.3$ / $-1.0$ & $-1.3$ / $-0.6$ & $-3.5$ / $-1.5$ \\
 correct-answer margin 10\% / 50\% & $-2.9$ / $-0.2$ & $-0.9$ / $+0.7$ & $-2.5$ / $+1.0$ \\
-normalized defect 50\% onset & $-0.8$ [$-2.6$, $-0.4$] (4 seeds) & $+1.7$ [$+1.2$, $+2.3$] & not saved \\
-swap-disjoint defect 50\% onset & $-1.2$ [$-2.9$, $-0.8$] & $+1.3$ [$+0.8$, $+1.6$] & $+1.0$ [$+0.5$, $+2.2$] \\
+normalized defect 50\% onset$^{*}$ & $-0.8$ [$-2.6$, $-0.4$] (4 seeds) & $+1.7$ [$+1.2$, $+2.3$] & not saved \\
+swap-disjoint defect 50\% onset & $-1.2$ [$-2.9$, $-0.8$] & $+1.3$ [$+0.9$, $+1.6$] & $+1.0$ [$+0.5$, $+2.2$] \\
 \bottomrule
 \end{tabular}
 \end{table}
