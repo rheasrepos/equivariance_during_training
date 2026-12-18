@@ -67,7 +67,7 @@ The defect also tests whether the output-level symmetry implied by the rotation 
 through grokking, the outputs would not be becoming symmetric as that story implies. Instead, the defect falls in every run
 that generalizes, but when it falls relative to accuracy depends on the architecture (Section~\ref{sec:timing}).
 
-\textbf{Grokking.} A small network trained on a task like modular arithmetic first reaches near-perfect training accuracy, and only long afterwards does it generalize~\citep{power2022grokking}. Once it does, it represents each number as a rotation, so adding two numbers means adding their rotation angles~\citep{nanda2023progress}. %
+\textbf{Grokking.} A small network trained on a task like modular arithmetic first reaches near-perfect training accuracy, and only long afterwards does it generalize~\citep{power2022grokking}. Once it does, the modular-addition transformer that Nanda et al. studied represents each number as a rotation, so adding two numbers means adding their rotation angles~\citep{nanda2023progress}. %
 
 \webonly{A related algorithm, based on representation theory, has been proposed for
 composition in any finite group~\citep{chughtai2023toy}; for addition mod 113 it reduces to the rotations of \citet{nanda2023progress}. Concretely, each number $a$ becomes an angle on a circle,
@@ -404,7 +404,7 @@ Nor does the spread of margins: when held-out accuracy first passes 50\%, how mu
 \item \emph{Does the certificate predict which correct answers are fragile?} If uncertified answers fail first under small perturbations of the weights or embeddings, the certificate would be a diagnostic of reliability, not only of structure; this is untested. %
 \item \emph{Controls not yet run.} Three controls would sharpen the intervention results: a Fourier penalty applied only to training inputs, so that it sees the same pairs as the symmetry reward; the reward and the scrambled control matched in gradient size, not only in loss weight; and a grid of reward strength against weight decay. A comparison with other Fourier-based progress measures would also show what the defect adds beyond them. %
 \end{itemize}
-A longer, more open list of my open questions is in Appendix~\ref{app:open}. %
+A longer list of open questions is in Appendix~\ref{app:open}. %
 
 \section{Conclusion}\label{sec:conclusion}
 Much of interpretability is about demystifying accuracy, and this project shows that correct answers do not imply that every output follows one rule: both architectures reach 100\% held-out accuracy, but the certificate covers every MLP answer and a median 47\% of the transformer's after grokking. %
