@@ -184,7 +184,7 @@ relations like commutativity, or aligns embeddings with a subspace built
 from the group’s representations <span class="citation"
 data-cites="jeong2026subspace">(Jeong, Kim, and Hwang 2026)</span>
 (Section <a href="#sec:background" data-reference-type="ref"
-data-reference="sec:background">2</a>); none of these uses a measure
+data-reference="sec:background">2</a>). None of these uses a measure
 that needs only the group’s table and also certifies individual
 answers.</p>
 <p>I ask two questions: can we track whether a known rule is being
@@ -231,7 +231,7 @@ data-reference="sec:method">3</a>).</p></li>
 <li><p><em>Finding.</em> Getting every answer right and following one
 <span class="k pat">shared pattern</span> are different properties: both architectures reach
 perfect <span class="k acc">held-out accuracy</span>, but the certificate covers every MLP answer
-and only part of the transformer’s; the transformer’s <span class="k def">defect</span> is half
+and only part of the transformer’s. The transformer’s <span class="k def">defect</span> is half
 done before <span class="k acc">held-out accuracy</span> passes 50%, while the MLP’s is half done
 after it, and the two carry the rule differently inside (Sections <a
 href="#sec:timing" data-reference-type="ref"
@@ -632,7 +632,7 @@ data-reference-type="ref" data-reference="app:setupfull">C</a>) gives
 the details of every model and training setting (and Figure <a
 href="#fig:arch" data-reference-type="ref"
 data-reference="fig:arch">10</a> shows where each experiment measures or
-changes the network); a few setup points are worth spelling out. Weight
+changes the network). A few setup points are worth spelling out. Weight
 decay is <span class="math inline">\(1.0\)</span> except in the runs
 described as without weight decay, and the interventions use 2–3 seeds
 where noted. Transformer seed 3 passes 50% at 28.4k of 30k steps, so I
@@ -653,12 +653,12 @@ on the Fourier structure being known (here, in hindsight).</p>
 <p>I compare the standard one-layer transformer of grokking studies with
 one-hidden-layer MLPs, the simplest networks that grok, to test whether
 the findings depend on the architecture. The main results were fixed
-first; confirmation runs were added afterwards with a pass rule written
+first. Confirmation runs were added afterwards with a pass rule written
 down beforehand, and analyses decided after seeing the results are
 labeled post hoc, to avoid moving the goalposts <span class="citation"
 data-cites="simmons2011false gelman2014crisis">(Simmons, Nelson, and
 Simonsohn 2011; Gelman and Loken 2014)</span>. All runs were trained on
-one laptop; the full reasoning, hardware, and run times are in
+one laptop. The full reasoning, hardware, and run times are in
 Appendix <a href="#app:setupfull" data-reference-type="ref"
 data-reference="app:setupfull">C</a>.</p>
 </section>

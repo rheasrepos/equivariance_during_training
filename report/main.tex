@@ -88,7 +88,7 @@ The progress measures of \citet{nanda2023progress} only work with a known circui
 Much of the mechanistic
 work, like most measurements of learned equivariance, examines finished networks, and the work I found
 that tracks symmetry during training either studies a different symmetry, checks input relations like commutativity, or aligns embeddings with a subspace built from the group's representations~\citep{jeong2026subspace}
-(Section~\ref{sec:background}); none of these
+(Section~\ref{sec:background}). None of these
 uses a measure that needs only the group's table and also certifies individual answers.
 
 I ask two questions: can we track whether a known rule is being followed during training, and can we measure adherence
@@ -109,7 +109,7 @@ A schematic, with no real data, of how the defect and certificate are computed, 
 \paragraph{Contributions of this work.}
 \begin{enumerate}
 \item \emph{Method.} An output-level equivariance defect and a per-pair certificate that need only the group's table, not the circuit; they complement progress measures rather than replacing them (Section~\ref{sec:method}).
-\item \emph{Finding.} Getting every answer right and following one shared pattern are different properties: both architectures reach perfect held-out accuracy, but the certificate covers every MLP answer and only part of the transformer's; the transformer's defect is half done before held-out accuracy passes 50\%, while the MLP's is half done after it, and the two carry the rule differently inside (Sections~\ref{sec:timing} and~\ref{sec:race}; Table~\ref{tab:headline}).
+\item \emph{Finding.} Getting every answer right and following one shared pattern are different properties: both architectures reach perfect held-out accuracy, but the certificate covers every MLP answer and only part of the transformer's. The transformer's defect is half done before held-out accuracy passes 50\%, while the MLP's is half done after it, and the two carry the rule differently inside (Sections~\ref{sec:timing} and~\ref{sec:race}; Table~\ref{tab:headline}).
 \item \emph{Interventions.} Penalizing few-frequency output blocks generalization while a matched random-direction penalty does not, and in the transformer, rewarding symmetry speeds generalization only with weight decay (Section~\ref{sec:interventions}).
 \end{enumerate}
 
@@ -235,13 +235,13 @@ An averaged bound from Markov's inequality, the bound promised in my proposal, i
 
 As planned in my proposal, I train small transformers and MLPs with weight decay on addition mod $p$ (for $p = 59$ and 113) and on composition in the permutation group $S_5$, following \citet{nanda2023progress} and \citet{chughtai2023toy}, saving checkpoints throughout. Each main setting uses five seeds (the $S_5$ transformer, three).
 
-Table~\ref{tab:setup} (Appendix~\ref{app:setupfull}) gives the details of every model and training setting (and Figure~\ref{fig:arch} shows where each experiment measures or changes the network); a few setup points are worth spelling out. Weight decay is $1.0$ except in the runs described as without weight decay, and the interventions use 2--3 seeds where noted. Transformer seed 3 passes 50\% at 28.4k of 30k steps, so I use a 40k-step retrain of it (same seed and settings;
+Table~\ref{tab:setup} (Appendix~\ref{app:setupfull}) gives the details of every model and training setting (and Figure~\ref{fig:arch} shows where each experiment measures or changes the network). A few setup points are worth spelling out. Weight decay is $1.0$ except in the runs described as without weight decay, and the interventions use 2--3 seeds where noted. Transformer seed 3 passes 50\% at 28.4k of 30k steps, so I use a 40k-step retrain of it (same seed and settings;
 $t_{50}=25.2$k because of hardware nondeterminism).
 A frequency's \emph{power} is the squared size of its Fourier coefficient: how much of the embedding's variation is at
 that frequency. The 5 key frequencies are the ones with the most power in each
 run's final token embedding, held fixed over training. The \emph{key-frequency share} is the fraction of the embedding's power that falls in those 5 frequencies at each checkpoint. It is a progress measure in the spirit of \citet{nanda2023progress}, whose named measures are the restricted and excluded losses, and like them it relies on the Fourier structure being known (here, in hindsight).
 
-\paragraph{Design choices.} I compare the standard one-layer transformer of grokking studies with one-hidden-layer MLPs, the simplest networks that grok, to test whether the findings depend on the architecture. The main results were fixed first; confirmation runs were added afterwards with a pass rule written down beforehand, and analyses decided after seeing the results are labeled post hoc, to avoid moving the goalposts~\citep{simmons2011false,gelman2014crisis}. All runs were trained on one laptop; the full reasoning, hardware, and run times are in Appendix~\ref{app:setupfull}. %
+\paragraph{Design choices.} I compare the standard one-layer transformer of grokking studies with one-hidden-layer MLPs, the simplest networks that grok, to test whether the findings depend on the architecture. The main results were fixed first. Confirmation runs were added afterwards with a pass rule written down beforehand, and analyses decided after seeing the results are labeled post hoc, to avoid moving the goalposts~\citep{simmons2011false,gelman2014crisis}. All runs were trained on one laptop. The full reasoning, hardware, and run times are in Appendix~\ref{app:setupfull}. %
 
 \paragraph{Time markers.} $t_{50}$ is the first step at which held-out accuracy passes 50\%. The defect's onset at
 fraction $f$ is the first step after 3{,}000 at which it has covered a fraction $f$ of its drop from the memorization
