@@ -35,13 +35,13 @@ defect, margin, certified_share, _ = equivariance_defect(L, n, held_out, fit_pai
 
 Four settings, five seeds each, on addition mod 113. Training needs torch; each run writes to `runs/<name>/`.
 
-    # Transformer, 30% data (Table 3, column 1; Figures 1-3)
+    # Transformer, 30% data (Table 2, column 1)
     for s in 0 1 2 3 4; do python src/train.py --group zp --p 113 --model transformer --train_frac 0.3 --steps 30000 --seed $s --name zp113_tf_s$s; done
-    # Transformer, 40% data (Table 3, column 2)
+    # Transformer, 40% data (Table 2, column 2)
     for s in 0 1 2 3 4; do python src/train.py --group zp --p 113 --model transformer --train_frac 0.4 --steps 30000 --seed $s --name zp113_tf40_s$s; done
-    # MLP, 40% data (Table 3, column 3)
+    # MLP, 40% data (Table 2, column 3)
     for s in 0 1 2 3 4; do python src/train.py --group zp --p 113 --model mlp --train_frac 0.4 --steps 100000 --seed $s --name zp113_mlp_s$s; done
-    # MLP, 30% data (Table 3, column 4)
+    # MLP, 30% data (Table 2, column 4)
     for s in 0 1 2 3 4; do python src/train.py --group zp --p 113 --model mlp --train_frac 0.3 --steps 30000 --seed $s --name zp113_mlp_f03_s$s; done
 
     # Defect and certificates for each run
@@ -52,7 +52,7 @@ Four settings, five seeds each, on addition mod 113. Training needs torch; each 
     # All report figures (`--list` shows each step and the runs it needs)
     python src/make_figures.py
 
-Table 3 itself was computed on Dec 15 from these runs with the definitions in `src/common.py`; there is not yet one
+Table 2 itself was computed on Dec 15 from these runs with the definitions in `src/common.py`; there is not yet one
 script that prints the whole table. `scripts/run_experiments.py --list` shows every other run in the project.
 Runs are seeded, but GPU and CPU results differ slightly, so expect similar, not identical, step counts.
 
@@ -64,14 +64,14 @@ in `notes/observations.md` and `notes/results-log.md`.
 
 | Experiment | Runs | Scripts | In the report |
 |---|---|---|---|
-| Main comparison: transformer vs MLP on addition mod 113, matched data | `zp113_tf_s0-4` (30%; seed 3 as `zp113_tf_s3_40k`), `zp113_tf40_s1-4` (40%), `zp113_mlp_s0-4` (40%), `zp113_mlp_f03_s0-4` (30%) | `src/train.py`, `src/defect.py`, `src/certificates.py`, `src/summarize_seeds.py`, `src/transition_windows.py`, `src/timeline_figures.py`, `src/shared_pattern_figure.py`; checks `explore/verify_table2.py`, `explore/seed3_sensitivity.py`, `explore/markov_window.py` | Table 3, shared-pattern figure, Figures 5-6, Sections 5.1-5.2 |
+| Main comparison: transformer vs MLP on addition mod 113, matched data | `zp113_tf_s0-4` (30%; seed 3 as `zp113_tf_s3_40k`), `zp113_tf40_s1-4` (40%), `zp113_mlp_s0-4` (40%), `zp113_mlp_f03_s0-4` (30%) | `src/train.py`, `src/defect.py`, `src/certificates.py`, `src/summarize_seeds.py`, `src/transition_windows.py`, `src/timeline_figures.py`, `src/shared_pattern_figure.py`; checks `explore/verify_table2.py`, `explore/seed3_sensitivity.py`, `explore/markov_window.py` | Table 2, shared-pattern figure Sections 5.1-5.2 |
 | Shuffled-label control | `zp113_tf_s0_shuf` | `src/defect.py` | Section 5.2 |
 | Addition mod 59 (confirmation runs) | `zp59_tf_s0-4`, `zp59_mlp_s0-4` | `src/defect.py`, `src/summarize_seeds.py` | Section 5.2 |
-| Few-frequency output penalty and its controls | `zp113_tf_outfourier1_s0-4`, `zp113_tf_outrandom1_s0-4`, `zp113_tf_outfourier{0.01,10,1_long}_s0`, `zp113_tf_neufourier1_s0-1` | `src/train.py`, `src/necessity_figure.py`, `src/swap_split.py` (`notes/swap-split-outfourier.md`) | Figure 7, Section 5.3 |
+| Few-frequency output penalty and its controls | `zp113_tf_outfourier1_s0-4`, `zp113_tf_outrandom1_s0-4`, `zp113_tf_outfourier{0.01,10,1_long}_s0`, `zp113_tf_neufourier1_s0-1` | `src/train.py`, `src/necessity_figure.py`, `src/swap_split.py` (`notes/swap-split-outfourier.md`) | Section 5.3 |
 | Output penalty after grokking | `zp113_tf_ungrok_s0-1`, `zp113_tf_ungrok_nu10_s0`, `zp113_tf_ungrok_rand_s0-1`, `zp113_tf_ungrok30k_s0-2`, `zp113_tf_ungrok30k_opt_s0` | `src/ungrok_figure.py` | Section 5.3, appendix |
 | Symmetry reward and its controls | `zp113_tf_sym1_s0-2`, `zp113_tf_sym0.1_s0-1`, `zp113_tf_symrand1_s0-1`, `zp113_tf_symrelabel1_s0-1`, `zp113_tf_symflat1_s0-1`, `zp113_tf_symneg1_s0-1`, `zp113_tf_sym1_wd0_s0-4` | `src/timeline_figures.py` (`symmetry_penalty.png`) | Section 5.3, appendix |
 | Normalized defect and the gamed plain defect | `zp113_tf_symnormneg1_s0-4`, `zp113_tf_symnormrelneg1_s0-4` | `src/robust_defect.py`, `src/swap_split.py` | Method, appendix |
-| Where the rule lives (key vs non-key part) | the main-comparison runs | `src/ablate_leftover.py`, `src/race_figure.py` | Figure 8, Section 5.4 |
+| Where the rule lives (key vs non-key part) | the main-comparison runs | `src/ablate_leftover.py`, `src/race_figure.py` | Section 5.4 |
 | The $a+2b$ prediction | `zp113_lin2_mlp30k_s0-9`, `zp113_lin2_tf_s0-4` | `explore/check45_lin2_mlp.py`, `explore/explainers/circle.html` | Section 5.4 |
 | $S_5$ | `s5_mlp_s0-4`, `s5_tf_frac0.6_s0-2` | `explore/s5_mlp_summary.py`, `src/irreps.py`, `src/irrep_defect.py` | Section 5.5, Appendix C |
 | Post hoc and exploratory checks | the main-comparison runs | `explore/check55_commutativity.py`, `explore/check54_cert_decline.py`, `src/q5_decisive_defect.py`, `src/early_signals.py`, `explore/margin_spread.py`, `explore/cleanup_timing.py`, `explore/mlp_stage_onset.py`, `explore/defect_construction_sweep.py` | Appendix (post hoc checks, additional figures) |
@@ -135,13 +135,8 @@ Seeds fix the data split and initialization; numbers can still differ slightly a
 so expect the same picture and similar but not identical t50s. `python src/make_figures.py` rebuilds every figure in
 dependency order once the runs exist.
 
-## Report and blog (Dec 15)
-`report/main.tex` is the submission (Kamath: at most 8 pages excluding references, emailed). Build:
-`cd report && latexmk -pdf main.tex`. In the source, `% [RHEA]` marks your own words (proposal, Nov 13 email),
-`% [FACT]` numbers filled from the repo, `% [CLAUDE]` definitions written from the code; `\todo{}` is still to write.
-`report/refs.bib` holds only entries checked against the paper's own page (Dec 15). Table 3 numbers: medians over
-checkpoints at or after t50 + 2k, onsets from src/common.py `onset` (notes/observations.md, Dec 15 entry).
-`blog/` is the companion post in the SDL project's layout (ICLR Blog Track), with the interactive pages embedded.
+## Report
+`report/main.tex` is the report and `report/main.pdf` the compiled version (`cd report && latexmk -pdf main.tex`). `report/refs.bib` holds only entries checked against each paper's own page. The interactive web version is in `docs/` (GitHub Pages).
 
 ## Interactive explainers (Dec 8; eight pages since Dec 9)
 Self-contained pages in `explore/explainers/` (Dec 9 added cloud, paths, answers and neurons; answers and neurons

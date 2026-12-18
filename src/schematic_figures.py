@@ -151,10 +151,10 @@ def architecture(path):
             arrow(x, ys[a] + H, ys[b])
     # what acts at each level
     notes = {
-        "out": [("measured", "defect, certificate, Hwang & Park's commutativity violation (Sec. 3, 5.2)"),
-                ("changed", "symmetry reward vs scrambled control; few-frequency output\npenalty vs random-direction control (Sec. 5.3–5.4)")],
-        "neu": [("measured", "key vs non-key part of each neuron (Sec. 5.5)"),
-                ("changed", "neuron Fourier penalty (Sec. 5.3)")],
+        "out": [("measured", "defect, certificate, Hwang & Park's commutativity violation (Sec. 3, 5.2, App. G)"),
+                ("changed", "symmetry reward vs scrambled control; few-frequency output\npenalty vs random-direction control (Sec. 5.3)")],
+        "neu": [("measured", "key vs non-key part of each neuron (Sec. 5.4)"),
+],  # Dec 18: the neuron Fourier penalty is no longer reported, so it is not drawn
         "emb": [("measured", "key frequencies: the 5 with the most power, picked at the last\ncheckpoint (hindsight); a + 2b test on the MLP's separate tables")],
     }
     xn = 6.55

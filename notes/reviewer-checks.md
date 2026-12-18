@@ -61,3 +61,19 @@ All times are step minus t50 (negative = before held-out accuracy passes 50%). O
 | MLP 30% (control) | zp113_mlp_f03_s2 | 6256 | 10646 | -1.93k / +1.44k |
 | MLP 30% (control) | zp113_mlp_f03_s3 | 6252 | 8406 | -1.65k / +0.97k |
 | MLP 30% (control) | zp113_mlp_f03_s4 | 6220 | 9899 | -1.94k / +2.19k |
+
+## Normalized (scale-free) defect timing (Dec 18, construction_sweep.npz 'normalized|train|test', defect_lib30.onset, 50%)
+
+| run | onset - t50 (k) |
+|---|---|
+| zp113_tf_s0 | -0.36 |
+| zp113_tf_s1 | -2.60 |
+| zp113_tf_s2 | -0.38 |
+| zp113_tf_s3_40k | not saved |
+| zp113_tf_s4 | -1.16 |
+| zp113_mlp_s0 | +2.30 |
+| zp113_mlp_s1 | +2.00 |
+| zp113_mlp_s2 | +1.67 |
+| zp113_mlp_s3 | +1.59 |
+| zp113_mlp_s4 | +1.19 |
+| zp113_mlp_f03_s* | not saved |
