@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Numbers on a circle: why addition becomes rotation</title>
+<style>/*CSS*/</style><style>.embed h1,.embed .lead,.embed footer{display:none}.embed main{padding-top:4px}.embed svg{max-width:280px;display:block;margin:0 auto}.embed #wave{max-width:340px}.embed .panel{padding:10px}.embed h2{font-size:16px;margin:14px 0 6px}.embed p,.embed .note{font-size:13px}</style><script>if(window.self!==window.top)document.documentElement.classList.add("embed")</script></head><body><main>
+<h1>Numbers on a circle: why addition becomes rotation</h1>
+<p class="lead">Addition mod 113 wraps the number line into a circle. Place number <span class="math">n</span> at angle 2π·k·n/113 and adding <span class="math">b</span> is a rotation by a fixed angle, the same rotation for every <span class="math">a</span>. That is the shape the network has to find; below, the real embedding finds it over training.</p>
+
+<h2>1. Each frequency is a different circle, and adding angles gives the answer</h2>
+<div class="panel"><div class="row">
+ <div class="col"><svg id="star" viewBox="0 0 440 440"></svg></div>
+ <div class="col">
+  <div class="controls"><label>frequency k <input type="range" id="k" min="1" max="56" value="1"></label><span class="num" id="kv">1</span></div>
+  <div class="controls"><label>a <input type="range" id="a" min="0" max="112" value="20"></label><span class="num" id="av">20</span></div>
+  <div class="controls"><label>b <input type="range" id="b" min="0" max="112" value="35"></label><span class="num" id="bv">35</span></div>
+  <p>Number <span class="math">n</span> sits at angle <span class="formula" style="display:inline;padding:2px 8px">θ(n) = 2π · k · n ⁄ 113</span>. Consecutive numbers are joined, so the path is a star with k points per turn: every frequency draws the circle in a different order, and all of them are circles.</p>
+  <p>Adding <span class="math">b</span> rotates every point by the same angle θ(b): the teal arc. The answer <span class="num" id="sum"></span> is where <span class="math">a</span> lands. A network that stores numbers this way can add by rotating, with one rule for all pairs.</p>
+  <div class="formula">cos θ(a+b) = cos θ(a)·cos θ(b) − sin θ(a)·sin θ(b)</div>
+  <p class="note">Colors: each small dot is one number, colored from 0 (blue) through teal, green and yellow to 112 (orange); the large dark dot is <span class="math">a</span>, the teal arc is the rotation by θ(b), and the large orange dot is the answer <span class="math">a+b</span>. This panel draws the ideal rule for one frequency, not a trained network; a trained network uses a few such circles at once (part 2 shows its real embedding).</p>
+  <p class="note">The angle-addition identity is what a neuron can compute from the cosines and sines of a and b separately.</p>
+ </div></div></div>
+
+<h2>2. Does the trained network find the circle? Its real embedding over training</h2>
+<div class="panel">
+<div class="controls">
+  <label>run <select id="run"></select></label>
+  <button id="play">play</button>
+  <input type="range" id="t" min="0" max="27" value="0">
+  <span>step <span class="num" id="step">0</span></span>
+  <span class="pill">training accuracy <span class="num" id="tr"></span></span>
+  <span class="pill">held-out accuracy <span class="num" id="acc"></span></span>
+  <span class="pill">defect <span class="num" id="def"></span></span>
+  <span class="pill">share of the embedding's variance in this plane <span class="num" id="share"></span></span>
+</div>
+<div class="row">
+ <div class="col"><svg id="emb" viewBox="0 0 440 440"></svg>
+  <p class="note">Each dot is one number's embedding vector (113 dots), projected onto the cos / sin plane of the run's strongest final frequency k = <span class="num" id="kf"></span>, colored by the number (0 blue, through teal, green and yellow, to 112 orange). Lines join consecutive numbers. <span class="hind">hindsight view: the two axes were fitted on the final checkpoint and reused at every step</span></p></div>
+ <div class="col"><svg id="spec" viewBox="0 0 440 300"></svg>
+  <p class="note">Share of the logits' power at each frequency 1–56 over held-out pairs, same step. Orange bars: the run's key frequencies; the plane on the left belongs to the strongest one at the end of training.</p></div>
+</div>
+</div>
+<p>At initialization the dots are a random scatter and the plane carries a few percent of the embedding's variance. As training proceeds the points sort themselves into a star polygon at frequency k, exactly the drawing in part 1. In the transformer this happens while held-out accuracy is still at the memorization level; the shape is in place before the network uses it on new pairs.</p>
+
+<h2>3. Testing the rotation story on a new task: a + 2b needs the second input at double frequency</h2>
+<p>Why this is here: the project asks whether the rotation explanation is a real account of what the network learns. A real account should make predictions about tasks it was not built from. For a + 2b it predicts something specific and checkable: the second input's embedding must use frequency 2k wherever the first uses k. I wrote the pass rule before the first runs; the longer 30k-step rerun was not blind, because I had seen the shorter runs.</p>
+<div class="panel"><div class="row">
+ <div class="col"><svg id="wave" viewBox="0 0 560 300"></svg></div>
+ <div class="col">
+  <div class="controls"><label>frequency k <input type="range" id="k2" min="1" max="8" value="3"></label><span class="num" id="k2v">3</span></div>
+  <p>To compute a + 2b with the same angle-addition trick, the network needs cos θ(a) at frequency k and cos θ(2b) at frequency k, and a wave in 2b at frequency k is a wave in b at frequency 2k:</p>
+  <div class="formula">cos(2π·k·(2b)⁄113) = cos(2π·(2k)·b⁄113)</div>
+  <p>So the embedding table for a must carry frequency k and the table for b must carry 2k. The MLP, which has separate tables for a and b, learns exactly this: in 10 of 10 seeds trained for 30k steps, all 5 of b's top frequencies are a's top frequencies doubled (mod 113), while in plain addition MLPs the two tables use the same frequencies. The transformer, which shares one embedding table between the two positions, stayed at chance (at most 0.9% held-out accuracy) in all 5 seeds through 40k steps; the shared table is one possible reason, not tested.</p>
+ </div></div></div>
+<footer>Part 2 data: explore/viz_data/&lt;run&gt;.json (explore/export_viz.py), embedding rows per checkpoint in the fixed camera basis. Parts 1 and 3 are drawings of the mathematics, not model data. Built by explore/explainers/build.py. Text on this page was drafted by an LLM (dashed underline, as on rad.com); the plots are drawn from the data files named here.</footer>
+</main>
+<script>/*JS*/
+const DATA=/*DATA*/;const P=113;
+function hue(n){const t=n/112*(PAL.length-1),i=Math.min(PAL.length-2,t|0),u=t-i;const c=PAL[i].map((v,k)=>Math.round(v+(PAL[i+1][k]-v)*u));return `rgb(${c.join(",")})`;}
+// part 1
+function star(){const k=+document.getElementById("k").value,a=+document.getElementById("a").value,b=+document.getElementById("b").value;
+ document.getElementById("kv").textContent=k;document.getElementById("av").textContent=a;document.getElementById("bv").textContent=b;document.getElementById("sum").textContent=(a+b)%P;
+ const svg=document.getElementById("star");clear(svg);const cx=220,cy=220,r=150;const ang=n=>2*Math.PI*k*n/P;const pt=n=>[cx+r*Math.cos(ang(n)),cy-r*Math.sin(ang(n))];
+ el("circle",{cx,cy,r,fill:"none",stroke:"#cccccc"},svg);
+ let d="";for(let n=0;n<=P;n++){const [x,y]=pt(n%P);d+=(n?"L":"M")+x.toFixed(1)+" "+y.toFixed(1)+" ";}el("path",{d,fill:"none",stroke:"#cccccc","stroke-width":1},svg);
+ for(let n=0;n<P;n++){const [x,y]=pt(n);el("circle",{cx:x,cy:y,r:3,fill:hue(n)},svg);}
+ const [ax,ay]=pt(a),[sx,sy]=pt((a+b)%P);
+ // arc from a to a+b, direction of increasing angle
+ const t0=ang(a),t1=ang(a)+ang(b)%(2*Math.PI);const big=(ang(b)%(2*Math.PI))>Math.PI?1:0;
+ el("path",{d:`M ${ax.toFixed(1)} ${ay.toFixed(1)} A ${r} ${r} 0 ${big} 0 ${sx.toFixed(1)} ${sy.toFixed(1)}`,fill:"none",stroke:"#4ecdc4","stroke-width":4},svg);
+ el("line",{x1:cx,y1:cy,x2:ax,y2:ay,stroke:"#333333","stroke-width":1.5},svg);el("line",{x1:cx,y1:cy,x2:sx,y2:sy,stroke:"#ff8c42","stroke-width":1.5},svg);
+ el("circle",{cx:ax,cy:ay,r:7,fill:"#333333"},svg);el("circle",{cx:sx,cy:sy,r:7,fill:"#ff8c42"},svg);
+ const lab=(x,y,txt,c)=>{const ux=(x-cx)/r,uy=(y-cy)/r;const e=el("text",{x:x+ux*34,y:y+uy*34+4,"font-size":"13","text-anchor":"middle",fill:c},svg);e.textContent=txt;};
+ lab(ax,ay,"a = "+a,"#333333");lab(sx,sy,"a + b = "+((a+b)%P),"#ff8c42");
+ const lb=el("text",{x:cx,y:cy-6,"font-size":"12","text-anchor":"middle",fill:"#1a9c93"},svg);lb.textContent="rotate by θ(b)";}
+["k","a","b"].forEach(id=>document.getElementById(id).oninput=star);star();
+// part 2
+const runSel=document.getElementById("run"),slider=document.getElementById("t");DATA.runs.forEach((r,i)=>{const o=document.createElement("option");o.value=i;o.textContent=r.label;runSel.appendChild(o);});let R=DATA.runs[0];
+function emb(){const i=+slider.value,f=R.frames[i];document.getElementById("step").textContent=fmtk(f.step);document.getElementById("acc").textContent=(100*f.acc).toFixed(0)+"%";document.getElementById("tr").textContent=(100*f.tr).toFixed(0)+"%";document.getElementById("def").textContent=f.defect.toFixed(2);document.getElementById("share").textContent=(100*f.share).toFixed(0)+"%";document.getElementById("kf").textContent=R.key_freqs[0];
+ const svg=document.getElementById("emb");clear(svg);const cx=220,cy=220;let m=0;f.xy.forEach(([x,y])=>{m=Math.max(m,Math.abs(x),Math.abs(y));});const s=180/(m||1);
+ el("line",{x1:20,x2:420,y1:cy,y2:cy,stroke:"#e9e9e9"},svg);el("line",{x1:cx,x2:cx,y1:20,y2:420,stroke:"#e9e9e9"},svg);
+ let d="";for(let n=0;n<=P;n++){const [x,y]=f.xy[n%P];d+=(n?"L":"M")+(cx+x*s).toFixed(1)+" "+(cy-y*s).toFixed(1)+" ";}el("path",{d,fill:"none",stroke:"#cccccc","stroke-width":0.8},svg);
+ f.xy.forEach(([x,y],n)=>el("circle",{cx:cx+x*s,cy:cy-y*s,r:3.5,fill:hue(n)},svg));
+ const tx=el("text",{x:24,y:34,"font-size":"12",fill:"#666666"},svg);tx.textContent="cos / sin plane of frequency "+R.key_freqs[0]+" (axes rescaled to fit)";
+ const sp=document.getElementById("spec");clear(sp);const X=lin(0,57,66,430),Y=lin(0,Math.max(0.3,...f.fp)*1.05,262,16);axes(sp,0,57,0,Math.max(0.3,...f.fp)*1.05,X,Y,{xt:[1,14,28,42,56],yt:[0,0.1,0.2,0.3,0.5,1].filter(v=>v<=Math.max(0.3,...f.fp)*1.05),xl:"frequency",yl:"share of logit power"});
+ f.fp.forEach((v,j)=>el("rect",{x:X(j+1)-2.5,y:Y(v),width:5,height:Y(0)-Y(v),fill:R.key_freqs.includes(j+1)?"#ff8c42":"#45b7d1"},sp));}
+runSel.onchange=()=>{R=DATA.runs[+runSel.value];slider.max=R.frames.length-1;slider.value=Math.min(+slider.value,R.frames.length-1);emb();};slider.oninput=emb;player(slider,emb);emb();
+// part 3
+function wave(){const k=+document.getElementById("k2").value;document.getElementById("k2v").textContent=k;const svg=document.getElementById("wave");clear(svg);
+ const X=lin(0,112,30,540),Y1=lin(-1,1,130,20),Y2=lin(-1,1,280,170);
+ [[Y1,"cos(2π·k·b⁄113): a's table, frequency "+k,n=>Math.cos(2*Math.PI*k*n/P),"#3498db"],[Y2,"cos(2π·k·(2b)⁄113) = b's table, frequency "+2*k,n=>Math.cos(2*Math.PI*2*k*n/P),"#9b59b6"]].forEach(([Y,lab,fn,c])=>{
+  el("line",{x1:X(0),x2:X(112),y1:Y(0),y2:Y(0),stroke:"#cccccc"},svg);let d="";for(let n=0;n<=112;n++)d+=(n?"L":"M")+X(n).toFixed(1)+" "+Y(fn(n)).toFixed(1)+" ";el("path",{d,fill:"none",stroke:c,"stroke-width":2},svg);
+  for(let n=0;n<=112;n+=4)el("circle",{cx:X(n),cy:Y(fn(n)),r:2,fill:c},svg);const t=el("text",{x:X(0),y:Y(1)-4,"font-size":"12",fill:c},svg);t.textContent=lab;});
+ const t=el("text",{x:X(56),y:296,"font-size":"11","text-anchor":"middle",fill:"#666666"},svg);t.textContent="number b (0 to 112)";}
+document.getElementById("k2").oninput=wave;wave();
+</script><script>(function(){if(window.self===window.top)return;var m=location.hash.match(/parts=([0-9,]+)/);if(!m)return;var keep=m[1].split(",").map(Number),g=0;Array.prototype.forEach.call(document.querySelector("main").children,function(el){if(el.tagName==="H2")g++;if(el.tagName==="SCRIPT")return;if(keep.indexOf(g)<0)el.style.display="none";});})();</script></body></html>

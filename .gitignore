@@ -1,0 +1,11 @@
+runs/
+__pycache__/
+*.pt
+.DS_Store
+report/*.aux
+report/*.log
+report/*.out
+report/*.bbl
+report/*.blg
+report/*.fls
+report/*.fdb_latexmk

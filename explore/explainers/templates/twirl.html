@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The shared pattern: watching one rule take over</title>
+<style>/*CSS*/
+.prof path{fill:none;stroke-width:1.1;opacity:.55}.prof path.swap{stroke:#45b7d1}.prof path.clean{stroke:#ff8c42}.prof path.bar{stroke:#333333;stroke-width:3;opacity:1}
+</style><style>.embed h1,.embed .lead,.embed footer{display:none}.embed main{padding-top:4px}.embed h2{font-size:16px;margin:10px 0 6px}.embed p,.embed .note{font-size:13px}</style><script>if(window.self!==window.top)document.documentElement.classList.add("embed")</script></head><body><main>
+<h1>The shared pattern: watching one rule take over</h1>
+<p class="lead">For every input pair, line the network's 113 output scores up by <em>distance from the correct answer</em>. A network that follows one shared rule gives every pair the same picture. The equivariance defect is how far the pictures are from their average. Scrub through training to watch 40 held-out pairs collapse onto one shared pattern.</p>
+
+<div class="panel">
+<div class="controls">
+  <label>run <select id="run"></select></label>
+  <button id="play">play</button>
+  <input type="range" id="t" min="0" max="27" value="0">
+  <span>step <span class="num" id="step">0</span></span>
+  <span class="pill">training accuracy <span class="num" id="tr"></span></span>
+  <span class="pill">held-out accuracy <span class="num" id="acc"></span></span>
+  <span class="pill">defect <span class="num" id="def"></span></span>
+  <span class="pill">certified <span class="num" id="cert"></span>/40</span>
+</div>
+<div class="row">
+ <div class="col"><svg id="profiles" viewBox="0 0 560 360"></svg>
+  <div class="key"><span style="--c:#45b7d1">pair whose swap (b, a) was trained</span><span style="--c:#ff8c42">pair with neither order trained</span><span style="--c:#333333">shared pattern: mean over training pairs</span></div>
+  <p class="note">x: offset <span class="math">s</span> of the scored answer from the correct one (0 = correct); y: centered logit. Each thin curve is one held-out pair.</p></div>
+ <div class="col"><svg id="curves" viewBox="0 0 560 360"></svg>
+  <div class="key"><span style="--c:#3498db">equivariance defect</span><span style="--c:#4caf3f">held-out accuracy</span><span style="--c:#999999">training accuracy (dashed)</span></div>
+  <p class="note">Same run over training; the marker is the step shown on the left.</p></div>
+</div>
+</div>
+
+<h2>What the defect measures</h2>
+<div class="formula">defect = E<sub>pairs</sub> ‖F<sub>(a,b)</sub> − F̄‖² ⁄ E<sub>pairs</sub> ‖F<sub>(a,b)</sub>‖²,&nbsp;&nbsp; F<sub>(a,b)</sub>(s) = logit of answer (a+b+s) on pair (a,b),&nbsp;&nbsp; F̄ = mean of F over training pairs</div>
+<p>0 means every pair sees the identical picture, one rule; about 1 means the pictures share nothing, a lookup table. The shared pattern is fitted on training pairs only and scored on held-out pairs, so held-out pairs never help define their own ideal.</p>
+
+<h2>The certificate: when is a pair guaranteed correct?</h2>
+<div class="panel"><div class="row">
+ <div class="col"><svg id="certsvg" viewBox="0 0 560 300"></svg>
+ <p class="note">For each of the 40 pairs: its worst deviation from the shared pattern, max<sub>s≠0</sub> dev(s) − dev(0), against the shared pattern's margin <span class="num" id="M"></span> (dashed line). Green: certified; red: not certified. Below the line, the pair is certified correct from structure alone, without checking its label.</p></div>
+ <div class="col"><p>A pair's own score pattern is shared pattern + deviation. The shared pattern puts the correct answer ahead of every wrong one by the margin M. If a pair's deviation can't close that gap for any wrong answer, the pair must be answered correctly:</p>
+ <div class="formula">max<sub>s≠0</sub> [dev(s) − dev(0)] &lt; M &nbsp;⇒&nbsp; correct</div>
+ <p>MLPs end with every held-out pair certified. Transformers keep a pair-specific leftover, so after grokking their certificate covers a median 47% of held-out pairs (9–62% across seeds) even at 100% accuracy. The same leftover keeps their defect at 0.22–0.41 (median 0.27) instead of near 0.</p></div>
+</div></div>
+
+<h2>How to read the collapse</h2>
+<p>While memorizing, each held-out pair's curve has its own shape, and none of them share the spike at the correct answer that the shared pattern (averaged over the memorized training pairs) has: the defect sits near 1. Pairs whose swap was trained (blue) already lean toward the right answer, which is the commutativity shortcut. As the rule takes over, the curves fold onto the shared pattern and the defect falls. In the transformer the fold is half done <em>before</em> held-out accuracy passes 50%; in the MLP, only after.</p>
+<footer>Data: explore/viz_data/&lt;run&gt;.json (explore/export_viz.py), 40 fixed held-out pairs per run, 28 checkpoints. Built by explore/explainers/build.py. Real quantities only. Text on this page was drafted by an LLM (dashed underline, as on rad.com); the plots are drawn from the data files named here.</footer>
+</main>
+<script>/*JS*/
+const DATA=/*DATA*/;
+const runSel=document.getElementById("run"),slider=document.getElementById("t");
+DATA.runs.forEach((r,i)=>{const o=document.createElement("option");o.value=i;o.textContent=r.label;runSel.appendChild(o);});
+let R=DATA.runs[0];
+function draw(){const i=+slider.value,f=R.frames[i];document.getElementById("step").textContent=fmtk(f.step);document.getElementById("acc").textContent=(100*f.acc).toFixed(0)+"%";document.getElementById("tr").textContent=(100*f.tr).toFixed(0)+"%";document.getElementById("def").textContent=f.defect.toFixed(2);
+ const cert=f.cert.reduce((a,b)=>a+b,0);document.getElementById("cert").textContent=cert;document.getElementById("M").textContent=f.M.toFixed(1);
+ const F=dec(f.prof);const svg=document.getElementById("profiles");clear(svg);
+ let lo=Infinity,hi=-Infinity;for(let k=0;k<F.length;k++){if(F[k]<lo)lo=F[k];if(F[k]>hi)hi=F[k];}f.fbar.forEach(v=>{if(v<lo)lo=v;if(v>hi)hi=v;});const pad=(hi-lo)*.08;lo-=pad;hi+=pad;
+ const X=lin(-56,56,50,540),Y=lin(lo,hi,320,20);axes(svg,-56,56,lo,hi,X,Y,{xt:[-56,-28,0,28,56],yt:[Math.round(lo),0,Math.round(hi)],xl:"offset s from the correct answer",yl:"centered logit"});
+ el("line",{x1:X(0),x2:X(0),y1:Y(lo),y2:Y(hi),stroke:"#cccccc","stroke-dasharray":"3 3"},svg);
+ const g=el("g",{class:"prof"},svg);const order=[...Array(56).keys()].map(s=>s+57).concat([...Array(57).keys()]);
+ for(let p=0;p<40;p++){let d="";order.forEach((s,j)=>{const sx=s>56?s-113:s;d+=(j?"L":"M")+X(sx).toFixed(1)+" "+Y(F[p*113+s]).toFixed(1)+" ";});el("path",{d,class:R.swap_seen[p]?"swap":"clean"},g);}
+ let d="";order.forEach((s,j)=>{const sx=s>56?s-113:s;d+=(j?"L":"M")+X(sx).toFixed(1)+" "+Y(f.fbar[s]).toFixed(1)+" ";});el("path",{d,class:"bar"},g);
+ // curves
+ const c=document.getElementById("curves");clear(c);const S=R.frames.map(q=>q.step);const X2=lin(0,S[S.length-1],50,540),Y2=lin(0,1.15,320,20);
+ axes(c,0,S[S.length-1],0,1.15,X2,Y2,{xt:[0,10000,20000,30000].filter(v=>v<=S[S.length-1]),xf:fmtk,yt:[0,.5,1],xl:"training step",yl:"defect / accuracy (0 to 1)"});
+ const path=(key,col,dash)=>{let d="";R.frames.forEach((q,j)=>{d+=(j?"L":"M")+X2(q.step).toFixed(1)+" "+Y2(q[key]).toFixed(1)+" ";});el("path",{d,fill:"none",stroke:col,"stroke-width":dash?1.6:2.2,"stroke-dasharray":dash||"none"},c);};
+ path("tr","#999999","5 4");path("defect","#3498db");path("acc","#4caf3f");el("circle",{cx:X2(f.step),cy:Y2(f.defect),r:5,fill:"#3498db"},c);el("circle",{cx:X2(f.step),cy:Y2(f.acc),r:5,fill:"#4caf3f"},c);
+ // certificate
+ const cs=document.getElementById("certsvg");clear(cs);const w=f.worst;const whi=Math.max(f.M*1.2,...w)*1.05,wlo=Math.min(0,...w)*1.05;const X3=lin(0,40,50,540),Y3=lin(wlo,whi,260,20);
+ axes(cs,0,40,wlo,whi,X3,Y3,{xt:[1,10,20,30,40],yt:[Math.round(wlo),0,Math.round(whi)],xl:"held-out pair (sorted by worst deviation)",yl:"worst deviation"});
+ const idx=[...Array(40).keys()].sort((a,b)=>w[a]-w[b]);idx.forEach((p,j)=>{const ok=f.cert[p];el("rect",{x:X3(j)+1,y:Math.min(Y3(0),Y3(w[p])),width:X3(1)-X3(0)-2,height:Math.abs(Y3(0)-Y3(w[p])),fill:ok?"#2ecc71":(R.swap_seen[p]?"#45b7d1":"#ff6b6b")},cs);});
+ if(f.M>0)el("line",{x1:X3(0),x2:X3(40),y1:Y3(f.M),y2:Y3(f.M),stroke:"#333333","stroke-dasharray":"5 4"},cs);
+ const tt=el("text",{x:X3(40),y:Y3(f.M)-5,"font-size":"11","text-anchor":"end",fill:"#333333"},cs);tt.textContent="margin M = "+f.M.toFixed(1)+(f.M>0?"":" (no certificate yet)");}
+runSel.onchange=()=>{R=DATA.runs[+runSel.value];slider.max=R.frames.length-1;slider.value=Math.min(+slider.value,R.frames.length-1);draw();};
+slider.oninput=draw;player(slider,draw);draw();
+</script><script>(function(){if(window.self===window.top)return;var m=location.hash.match(/parts=([0-9,]+)/);if(!m)return;var keep=m[1].split(",").map(Number),g=0;Array.prototype.forEach.call(document.querySelector("main").children,function(el){if(el.tagName==="H2")g++;if(el.tagName==="SCRIPT")return;if(keep.indexOf(g)<0)el.style.display="none";});})();</script></body></html>

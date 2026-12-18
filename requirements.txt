@@ -1,0 +1,4 @@
+torch>=2.2
+numpy
+matplotlib
+# transformers, accelerate: only for src/archive/llm_defect.py (not needed for the report)

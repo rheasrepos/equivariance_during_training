@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Every answer, every pair</title>
+<style>/*CSS*/
+canvas#cv{border:2px solid #333;image-rendering:pixelated;max-width:100%;display:block}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;margin:8px 0}.card{border:1.5px solid #333;background:#fff;padding:3px 7px;min-width:0} /* Dec 18 (Rhea): compact 2x2 / 1x4 grid */
+.card .k{font-size:9.5px;line-height:1.2;color:var(--muted);text-transform:uppercase;letter-spacing:.3px}.card .v{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.sw{display:inline-block;width:12px;height:12px;border:1px solid #333;vertical-align:middle;margin-right:5px}
+</style></head><body><main>
+<h1>Every answer, every pair</h1>
+<p class="lead">Each square is one problem a + b (mod 113). Scrub through training and watch which problems the network gets right, and which of its held-out answers the per-pair certificate can guarantee.</p>
+<div class="panel">
+<div class="controls">
+  <label>run <select id="run"></select></label>
+  <label>color <select id="mode"><option value="cert">certified, right, or wrong (held-out)</option><option value="correct">right or wrong</option></select></label>
+  <label>show <select id="show"><option value="all">all pairs</option><option value="0">training pairs</option><option value="1">held-out, mirror trained</option><option value="2">held-out, mirror held out</option></select></label>
+  <label>columns <select id="lay"><option value="b">b</option><option value="c">answer a + b</option></select></label>
+</div>
+<div class="controls"><button id="play">play</button><input type="range" id="t" min="0" max="1" value="0"><span>step <span class="num" id="step"></span></span><span class="pill">t50 <span class="num" id="t50"></span></span></div>
+<div class="cards">
+ <div class="card"><div class="k">training pairs right</div><div class="v" id="c0"></div></div>
+ <div class="card"><div class="k">held-out, mirror trained</div><div class="v" id="c1"></div></div>
+ <div class="card"><div class="k">held-out, mirror held out</div><div class="v" id="c2"></div></div>
+ <div class="card"><div class="k">held-out certified</div><div class="v" id="c3" style="color:#f39c12"></div></div>
+</div>
+<div class="row"><div class="col"><canvas id="cv"></canvas></div>
+<div class="col"><div class="key" id="key"></div><p id="story"></p>
+<p class="note">Rows: a = 0 to 112 (top to bottom). Columns: b, or the answer a + b mod 113 (then each column holds the 113 problems with the same answer). Mirror = the problem b + a.</p></div></div>
+</div>
+<h2>What the colors mean</h2>
+<p>"Right" means the largest score is on a + b. "Certified" is the per-pair guarantee: line each held-out pair's scores up by distance from its answer, average those patterns over the training pairs (the shared pattern), and certify the pair if its own pattern is close enough to the shared pattern that the answer cannot flip. Every certified pair is right; the reverse need not hold.</p>
+<footer>Data: explore/viz_data/&lt;run&gt;_widgets.npz (explore/export_widgets.py, 60+ checkpoints). Form of this table borrowed from the SDL project's answer table; no SDL data. Built by explore/explainers/build.py. Text on this page was drafted by an LLM (dashed underline, as on rad.com); the squares are drawn from the data file.</footer>
+</main>
+<script>/*JS*/
+const DATA=/*DATA*/;
+const runSel=document.getElementById("run"),slider=document.getElementById("t"),cv=document.getElementById("cv"),ctx=cv.getContext("2d");
+DATA.runs.forEach((r,i)=>{const o=document.createElement("option");o.value=i;o.textContent=r.label;runSel.appendChild(o);});
+const COL={right:[78,205,196],wrong:[255,140,66],cert:[243,156,18],rightnc:[69,183,209],wrongh:[255,107,107],dim:[236,236,236],train:[200,200,200]};
+function R(){return DATA.runs[+runSel.value];}
+const cache={};function frame(r,t){const k=r.name+t;if(cache[k])return cache[k];const n=r.p*r.p;return cache[k]={c:bits(r.correct[t],n),z:bits(r.cert[t],n)};}
+function draw(){const r=R(),p=r.p,n=r.steps.length;slider.max=n-1;const t=Math.min(+slider.value,n-1),F=frame(r,t),kind=r.kindArr||(r.kindArr=u8(r.kind));
+ const mode=document.getElementById("mode").value,show=document.getElementById("show").value,lay=document.getElementById("lay").value,S=4;
+ cv.width=p*S;cv.height=p*S;cv.style.width=Math.min(p*S,560)+"px";const img=ctx.createImageData(p*S,p*S);
+ for(let a=0;a<p;a++)for(let b=0;b<p;b++){const i=a*p+b,col=lay==="b"?b:(a+b)%p;let c;
+  if(show!=="all"&&kind[i]!=+show)c=COL.dim;else if(mode==="correct")c=F.c[i]?COL.right:COL.wrong;else c=kind[i]===0?COL.train:F.z[i]?COL.cert:F.c[i]?COL.rightnc:COL.wrongh;
+  for(let u=0;u<S;u++)for(let v=0;v<S;v++){const k=((a*S+u)*p*S+(col*S+v))*4;img.data[k]=c[0];img.data[k+1]=c[1];img.data[k+2]=c[2];img.data[k+3]=255;}}
+ ctx.putImageData(img,0,0);
+ document.getElementById("step").textContent=fmtk(r.steps[t]);document.getElementById("t50").textContent=r.t50==null?"never":fmtk(r.t50);
+ ["c0","c1","c2"].forEach((id,k)=>document.getElementById(id).textContent=(100*r.acc[k][t]).toFixed(1)+"%");document.getElementById("c3").textContent=(100*r.certHeld[t]).toFixed(1)+"%";
+ document.getElementById("key").innerHTML=mode==="correct"?`<span><i class="sw" style="background:#4ecdc4"></i>right</span><span><i class="sw" style="background:#ff8c42"></i>wrong</span>`
+  :`<span><i class="sw" style="background:#f39c12"></i>certified</span><span><i class="sw" style="background:#45b7d1"></i>right, not certified</span><span><i class="sw" style="background:#ff6b6b"></i>wrong</span><span><i class="sw" style="background:#c8c8c8"></i>training pair</span>`;
+ const before=r.t50!=null&&r.steps[t]<r.t50;
+ document.getElementById("story").textContent=before?`Before t50: training pairs ${(100*r.acc[0][t]).toFixed(0)}% right; held-out pairs whose mirror was trained ${(100*r.acc[1][t]).toFixed(0)}%, the non-key part ${(100*r.acc[2][t]).toFixed(0)}%. Mirrors come free first (commutativity); nothing else generalizes yet.`
+  :`After t50: held-out pairs ${(100*r.acc[1][t]).toFixed(0)}% / ${(100*r.acc[2][t]).toFixed(0)}% right (mirror trained / not), and ${(100*r.certHeld[t]).toFixed(0)}% of held-out pairs carry the certificate.`;}
+["run","mode","show","lay"].forEach(id=>document.getElementById(id).onchange=draw);// Dec 17: open at the first checkpoint where held-out accuracy (both kinds) reaches 99%
+function postGrok(){const r=R();let i=r.steps.findIndex((s,j)=>r.acc[1][j]>=0.99&&r.acc[2][j]>=0.99);slider.max=r.steps.length-1;slider.value=i<0?0:i;}
+runSel.onchange=()=>{postGrok();draw();};slider.oninput=draw;player(slider,draw);postGrok();draw();
+</script></body></html>

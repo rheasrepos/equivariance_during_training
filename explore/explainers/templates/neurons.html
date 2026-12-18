@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neuron maps</title>
+<style>/*CSS*/
+.cards{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}.card{border:2px solid #333;background:#fff;padding:6px 10px;min-width:120px}
+.card .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}.card .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+</style></head><body><main>
+<h1>Neuron maps</h1>
+<p class="lead">Each square map is one neuron's activation for every problem (a, b): one pixel per problem, color = activation. Play through training and compare the pattern during memorization with the end. A neuron is not expected to depend on a + b alone: in the transformer about 88% of the neurons' variance on held-out pairs is not explained by a + b (figures/seeds_summary.png, panel c); the answer becomes a function of a + b only after the MLP output.</p>
+<div class="panel">
+<div class="controls"><label>run <select id="run"></select></label><label>grid <select id="lay"><option value="b">a by b</option><option value="c">a by answer a + b</option></select></label></div>
+<div class="controls"><button id="play">play</button><input type="range" id="t" min="0" max="1" value="0"><span>step <span class="num" id="step"></span></span><span class="pill">t50 <span class="num" id="t50"></span></span></div>
+<div class="cards"><div class="card"><div class="k">max activation (this frame)</div><div class="v" id="c_h"></div></div><div class="card"><div class="k">held-out accuracy</div><div class="v" id="c_a"></div></div></div>
+<div class="key" id="leg" style="display:none"></div><div class="key"><span style="--c:#ffffff;">0 (off)</span><span style="--c:#cdacda">half of this frame's maximum</span><span style="--c:#9b59b6">this frame's maximum</span></div><div id="box"></div>
+<p class="note">Neurons chosen at the last checkpoint by two rules fixed before looking (ties: lowest index): largest outgoing-weight norm, and largest mean activation over all inputs. Activation = ReLU output at '=' (transformer) or the hidden layer (MLP). Both maps share one color scale per frame; color runs white (off) to purple (this frame's maximum). In the "a by answer" grid a neuron that depends only on a + b is constant down each column.</p>
+</div>
+<footer>Data: explore/viz_data/&lt;run&gt;_widgets.npz (explore/export_widgets.py). Form adapted from the SDL project's neuron surfaces (drawn flat here: at 113 x 113 the 3-D surface was unreadable); no SDL data. Built by explore/explainers/build.py. Text on this page was drafted by an LLM (dashed underline, as on rad.com).</footer>
+</main>
+<script>/*JS*/
+const DATA=/*DATA*/;
+const runSel=document.getElementById("run"),slider=document.getElementById("t");
+DATA.runs.forEach((r,i)=>{const o=document.createElement("option");o.value=i;o.textContent=r.label;runSel.appendChild(o);});
+function R(){return DATA.runs[+runSel.value];}
+const cache={};function Q(r,t){const k=r.name+t;return cache[k]||(cache[k]=r.frames[t].q.map(u8));}
+function rgb(v){const s=[[255,255,255],[205,172,218],[155,89,182]],x=v/255*2,k=Math.min(1,Math.floor(x)),f=x-k;return s[k].map((c,q)=>Math.round(c+(s[k+1][q]-c)*f));}
+const box=document.getElementById("box");box.className="row";
+function maps(){const r=R(),t=Math.min(+slider.value,r.frames.length-1),G=Q(r,t),p=r.p,lay=document.getElementById("lay").value,S=3;box.innerHTML="";
+ G.forEach((g,k)=>{const col_=document.createElement("div");col_.className="col";const h=document.createElement("div");h.className="note";h.style.fontWeight="700";h.textContent=r.labels[k]+" vs (a, "+(lay==="b"?"b":"answer a + b")+")";
+  const cv=document.createElement("canvas");cv.width=p*S;cv.height=p*S;cv.style.cssText="border:2px solid #333;image-rendering:pixelated;width:100%;max-width:460px;display:block";const ctx=cv.getContext("2d"),img=ctx.createImageData(p*S,p*S);
+  for(let a=0;a<p;a++)for(let b=0;b<p;b++){const c=rgb(g[a*p+b]),cc=lay==="b"?b:(a+b)%p;for(let u=0;u<S;u++)for(let v=0;v<S;v++){const q=((a*S+u)*p*S+(cc*S+v))*4;img.data[q]=c[0];img.data[q+1]=c[1];img.data[q+2]=c[2];img.data[q+3]=255;}}
+  ctx.putImageData(img,0,0);const x=document.createElement("div");x.className="note";x.textContent="rows: a = 0 to 112 (top to bottom); columns: "+(lay==="b"?"b":"answer a + b mod 113")+" = 0 to 112 (left to right)";
+  col_.appendChild(h);col_.appendChild(cv);col_.appendChild(x);box.appendChild(col_);});}
+function draw(){const r=R(),n=r.frames.length;slider.max=n-1;const t=Math.min(+slider.value,n-1),F=r.frames[t];document.getElementById("step").textContent=fmtk(F.step);document.getElementById("t50").textContent=r.t50==null?"never":fmtk(r.t50);
+ document.getElementById("c_h").textContent=F.hi.toFixed(2);document.getElementById("c_a").textContent=(100*F.acc).toFixed(1)+"%";
+ document.getElementById("leg").innerHTML=r.labels.map((l,k)=>`<span style="--c:#333">${r.labels.length>1?(k?"right: ":"left: "):""}${l}</span>`).join("");maps();}
+runSel.onchange=()=>{slider.value=0;draw();};document.getElementById("lay").onchange=draw;slider.oninput=draw;player(slider,draw);draw();
+</script></body></html>

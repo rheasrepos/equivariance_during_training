@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The loss landscape and the path through it</title>
+<style>/*CSS*/
+canvas{display:block;max-width:100%;background:#fff}
+</style></head><body><main>
+<h1>The loss landscape and the path through it</h1>
+<p class="lead">The real loss, evaluated on a plane through the final weights, drawn as a surface with the run's own 28 checkpoints projected onto it. The end of training sits in a narrow well where training and held-out loss agree; the memorizing solution lives mostly off this plane. Switch between the two losses and scrub the path.</p>
+
+<div class="panel">
+<div class="controls">
+  <label>run <select id="run"></select></label>
+  <label>surface <button id="bTrain" class="on">training loss</button> <button id="bTest">held-out loss</button></label>
+  <button id="play">play</button>
+  <input type="range" id="t" min="0" max="27" value="27">
+  <span>step <span class="num" id="step"></span></span>
+  <span class="pill">held-out accuracy <span class="num" id="acc"></span></span>
+  <span class="pill">defect <span class="num" id="def"></span></span>
+  <label>tilt <input type="range" id="tilt" min="15" max="75" value="48" style="width:110px"></label>
+  <label>turn <input type="range" id="turn" min="0" max="360" value="35" style="width:110px"></label>
+</div>
+<div class="row">
+ <div class="col" style="flex:2 1 620px"><canvas id="surf" width="760" height="520"></canvas>
+  <p class="note">Height and color: log loss on the plane (lower = darker teal). White dots: the 28 saved checkpoints, projected onto the plane; the filled dot is the step on the slider. <span class="hind">hindsight view: the plane is the two directions of largest weight movement, fitted on the whole run</span></p></div>
+ <div class="col"><svg id="curves" viewBox="0 0 440 300"></svg>
+  <div class="key"><span style="--c:#999999">training loss</span><span style="--c:#e74c3c">held-out loss</span></div>
+  <p class="note">log10 loss at the actual weights over training. The grey floor from step ≈ 450 is memorization: training loss near 0 while held-out loss keeps rising until grokking.</p></div>
+</div>
+</div>
+
+<h2>What the plane is</h2>
+<p>The weights move through a 226,688-dimensional space. Over the run, two directions carry most of that movement: <span class="num" id="expl"></span> of it. The plane is spanned by those two directions through the final weights, and the loss is evaluated at a 25 × 25 grid of points on it. Every checkpoint is then projected onto the plane. This is a description of the real run, chosen after seeing it, which is why it is marked hindsight.</p>
+
+<h2>How to read it</h2>
+<p><strong>The end point is a narrow well in both surfaces.</strong> At the final weights the training loss on the plane is 10<sup>−6.3</sup> and the held-out loss 10<sup>−4.3</sup>; a few grid cells away both are 10<sup>0</sup> to 10<sup>2</sup>. The region where training and held-out loss agree is small, and the run ends inside it.</p>
+<p><strong>The memorizing solution is mostly off the plane.</strong> During memorization the actual training loss is 10<sup>−6.5</sup>, but the projected path's loss on the plane is only 10<sup>−1</sup> to 10<sup>0</sup>: the directions that store the training pairs are not the directions that carry the weights toward the final solution. The held-out loss on the plane does track the actual one (10<sup>1.1</sup> to 10<sup>1.45</sup>), because the projected weights generalize no better than the real ones.</p>
+<p><strong>The approach is gradual.</strong> The path moves steadily across the plane from step 450 to the well; the sudden rise in held-out accuracy comes only as it enters the well. The defect falls along the last stretch: in the transformer it starts falling before held-out accuracy moves, in the MLP the stretch is short and the defect follows accuracy.</p>
+<footer>Data: explore/viz_data/&lt;run&gt;_landscape.json (explore/export_viz.py): grid of log losses on the top-2 weight-movement plane, path of 28 checkpoints. Built by explore/explainers/build.py. Real quantities only. Text on this page was drafted by an LLM (dashed underline, as on rad.com); the plots are drawn from the data files named here.</footer>
+</main>
+<script>/*JS*/
+const DATA=/*DATA*/;
+const runSel=document.getElementById("run"),slider=document.getElementById("t"),cv=document.getElementById("surf"),ctx=cv.getContext("2d");
+DATA.runs.forEach((r,i)=>{const o=document.createElement("option");o.value=i;o.textContent=r.label;runSel.appendChild(o);});
+let R=DATA.runs[0],which="train";
+function lerp(a,b,t){return a+(b-a)*t;}
+function col(t){ // low loss: deep purple, high: pale
+ const c0=[23,96,92],c1=[78,205,196],c2=[214,243,240],c3=[249,249,249];let c;
+ if(t<.33){const u=t/.33;c=c0.map((v,i)=>lerp(v,c1[i],u));}else if(t<.66){const u=(t-.33)/.33;c=c1.map((v,i)=>lerp(v,c2[i],u));}else{const u=(t-.66)/.34;c=c2.map((v,i)=>lerp(v,c3[i],u));}
+ return `rgb(${c.map(v=>v|0).join(",")})`;}
+function draw(){const i=+slider.value;document.getElementById("step").textContent=fmtk(R.steps[i]);document.getElementById("acc").textContent=(100*R.acc[i]).toFixed(0)+"%";document.getElementById("def").textContent=R.defect[i].toFixed(2);
+ document.getElementById("expl").textContent=(100*(R.explained[0]+R.explained[1])).toFixed(0)+"%";
+ const G0=R[which];const up=2,nx0=R.x.length,ny0=R.y.length,nx=(nx0-1)*up+1,ny=(ny0-1)*up+1;
+ const xs=[...Array(nx).keys()].map(k=>R.x[0]+(R.x[nx0-1]-R.x[0])*k/(nx-1)),ys=[...Array(ny).keys()].map(j=>R.y[0]+(R.y[ny0-1]-R.y[0])*j/(ny-1));
+ const G=[];for(let j=0;j<ny;j++){const row=[];const b=j/up,jj=Math.min(ny0-2,b|0),v=b-jj;for(let k=0;k<nx;k++){const a=k/up,kk=Math.min(nx0-2,a|0),u=a-kk;row.push(lerp(lerp(G0[jj][kk],G0[jj][kk+1],u),lerp(G0[jj+1][kk],G0[jj+1][kk+1],u),v));}G.push(row);}
+ let lo=Infinity,hi=-Infinity;G.forEach(row=>row.forEach(v=>{if(v<lo)lo=v;if(v>hi)hi=v;}));const floor=Math.max(lo,hi-4.5);const hz=v=>Math.max(v,floor);
+ const tilt=+document.getElementById("tilt").value*Math.PI/180,turn=+document.getElementById("turn").value*Math.PI/180;
+ const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+ const sx=(xs[nx-1]-xs[0]),sy=(ys[ny-1]-ys[0]);const cx=(xs[0]+xs[nx-1])/2,cy=(ys[0]+ys[ny-1])/2;
+ const zsc=190/(hi-floor);const scale=Math.min(W,H)/ (Math.max(sx,sy)*1.5);
+ function proj(x,y,z){const u=(x-cx)*scale,v=(y-cy)*scale;const xr=u*Math.cos(turn)-v*Math.sin(turn),yr=u*Math.sin(turn)+v*Math.cos(turn);const zz=(hz(z)-floor)*zsc;return [W/2+xr, H*0.62+yr*Math.sin(tilt)-zz*Math.cos(tilt)];}
+ // surface cells, painter's order: farthest first
+ const cells=[];for(let j=0;j<ny-1;j++)for(let k=0;k<nx-1;k++){const pts=[[k,j],[k+1,j],[k+1,j+1],[k,j+1]].map(([a,b])=>proj(xs[a],ys[b],G[b][a]));const zavg=(G[j][k]+G[j][k+1]+G[j+1][k]+G[j+1][k+1])/4;
+  const base=[[k,j],[k+1,j],[k+1,j+1],[k,j+1]].map(([a,b])=>proj(xs[a],ys[b],floor)[1]);cells.push({pts,d:base.reduce((s,v)=>s+v,0)/4,z:zavg,gx:hz(G[j][k+1])-hz(G[j][k]),gy:hz(G[j+1][k])-hz(G[j][k])});}
+ cells.sort((a,b)=>a.d-b.d);
+ cells.forEach(c=>{const t=(hz(c.z)-floor)/(hi-floor);const light=Math.max(-1,Math.min(1,(-c.gx*Math.cos(turn)+c.gy*Math.sin(turn))*zsc/25));const base=col(t);
+  ctx.fillStyle=base;ctx.beginPath();c.pts.forEach((p,n)=>n?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fill();
+  ctx.fillStyle=light>0?"rgba(255,255,255,"+(0.35*light)+")":"rgba(10,60,60,"+(0.25*-light)+")";ctx.fill();});
+ ctx.strokeStyle="rgba(20,80,80,0.25)";ctx.lineWidth=0.8;for(let j=0;j<ny;j+=up*2){ctx.beginPath();for(let k=0;k<nx;k++){const p=proj(xs[k],ys[j],G[j][k]);k?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);}ctx.stroke();}
+ for(let k=0;k<nx;k+=up*2){ctx.beginPath();for(let j=0;j<ny;j++){const p=proj(xs[k],ys[j],G[j][k]);j?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);}ctx.stroke();}
+ // path
+ function zAt(x,y){const a=Math.max(0,Math.min(nx-1.001,(x-xs[0])/sx*(nx-1))),b=Math.max(0,Math.min(ny-1.001,(y-ys[0])/sy*(ny-1)));const k=a|0,j=b|0,u=a-k,v=b-j;return lerp(lerp(G[j][k],G[j][k+1],u),lerp(G[j+1][k],G[j+1][k+1],u),v);}
+ const P=R.path.map(([x,y])=>proj(x,y,zAt(x,y)+0.03*(hi-floor)));
+ ctx.strokeStyle="#333333";ctx.lineWidth=2;ctx.beginPath();P.forEach((p,n)=>n?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke();
+ P.forEach((p,n)=>{ctx.beginPath();ctx.arc(p[0],p[1],n===i?6:3,0,7);ctx.fillStyle=n===i?"#ff8c42":"#fff";ctx.fill();ctx.strokeStyle="#333333";ctx.lineWidth=1;ctx.stroke();});
+ ctx.fillStyle="#333333";ctx.font="12px sans-serif";const p0=P[0],pe=P[P.length-1];ctx.fillText("start",p0[0]+8,p0[1]);ctx.fillText("end (step "+fmtk(R.steps[R.steps.length-1])+")",pe[0]+8,pe[1]+4);
+ ctx.fillStyle="#666666";ctx.fillText((which==="train"?"training":"held-out")+" log10 loss on the plane: "+hi.toFixed(1)+" (top) down to "+lo.toFixed(1)+(lo<floor?"; the well below "+floor.toFixed(1)+" is drawn clipped":""),12,18);
+ // curves
+ const c=document.getElementById("curves");clear(c);const S=R.steps;const tl=R.train_loss.map(v=>Math.log10(Math.max(v,1e-7))),te=R.test_loss.map(v=>Math.log10(Math.max(v,1e-7)));
+ const ylo=Math.min(...tl,...te),yhi=Math.max(...tl,...te);const X=lin(0,S[S.length-1],48,430),Y=lin(ylo,yhi,262,16);
+ axes(c,0,S[S.length-1],ylo,yhi,X,Y,{xt:[0,10000,20000,30000].filter(v=>v<=S[S.length-1]),xf:fmtk,yt:[Math.round(ylo),0,Math.round(yhi)],xl:"training step",yl:"log10 loss (actual weights)"});
+ const path=(arr,colr)=>{let d="";arr.forEach((v,j)=>{d+=(j?"L":"M")+X(S[j]).toFixed(1)+" "+Y(v).toFixed(1)+" ";});el("path",{d,fill:"none",stroke:colr,"stroke-width":2},c);};
+ path(tl,"#999999");path(te,"#e74c3c");el("line",{x1:X(S[i]),x2:X(S[i]),y1:Y(ylo),y2:Y(yhi),stroke:"#ff8c42","stroke-dasharray":"4 3"},c);}
+document.getElementById("bTrain").onclick=()=>{which="train";document.getElementById("bTrain").classList.add("on");document.getElementById("bTest").classList.remove("on");draw();};
+document.getElementById("bTest").onclick=()=>{which="test";document.getElementById("bTest").classList.add("on");document.getElementById("bTrain").classList.remove("on");draw();};
+runSel.onchange=()=>{R=DATA.runs[+runSel.value];slider.max=R.steps.length-1;slider.value=R.steps.length-1;draw();};
+["tilt","turn"].forEach(id=>document.getElementById(id).oninput=draw);slider.oninput=draw;player(slider,draw);draw();
+</script></body></html>

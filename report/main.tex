@@ -1,0 +1,803 @@
+% Honors ML (CSCI-GA 3033, Kamath) final report, Dec 15 2026 draft scaffold.
+% Course rules (course page, Project section): scientific report, at most 8 pages EXCLUDING references;
+% introduction, background, main result and conclusion sections (+ experiments / discussion as needed);
+% emailed to Kamath. Due Dec 14; no penalty until end of Dec 19 (Campuswire #25).
+% Build:  cd report && latexmk -pdf main.tex
+%
+% WHO WROTE WHAT (keep this honest for the AI-use statement):
+%
+%
+%
+%   \todo{...}        = yours to write or decide.
+\documentclass[9pt,twocolumn]{extarticle} % Dec 18: two columns, 9 pt (Rhea; the course sets no format)
+\usepackage[margin=0.75in]{geometry}\setlength{\columnsep}{0.25in}\raggedbottom
+\usepackage{times}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+\usepackage{caption}
+\usepackage{pifont}
+% Dec 17: status marks (as in the SDL post: green = yes, red = no, orange = mixed) and one-line section summaries
+\newcommand{\yes}{\textcolor[HTML]{4caf3f}{\checkmark}}
+\newcommand{\no}{\textcolor[HTML]{e74c3c}{\ding{55}}}
+\newcommand{\mixed}{\textcolor[HTML]{f39c12}{$\sim$}}
+\newcommand{\tldr}[1]{} % Dec 17: tl;dr boxes are web-only (Rhea asked); build_report_page.py restores them on the web version
+\graphicspath{{../figures/}}
+% Dec 18: let floats share pages with text instead of sitting alone
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.8}\renewcommand{\textfraction}{0.07}\renewcommand{\floatpagefraction}{0.85}\setcounter{topnumber}{3}\setcounter{totalnumber}{5}
+% [NOTES] Dec 17: markers for text taken from AI reviews (Rhea asked); remove before submission
+\newcommand{\gpt}[1]{\textcolor[HTML]{7b1fa2}{\textsuperscript{[ChatGPT: #1]}}}
+\newcommand{\gem}[1]{\textcolor[HTML]{7b1fa2}{\textsuperscript{[Gemini: #1]}}}
+\newcommand{\revw}[1]{\textcolor[HTML]{7b1fa2}{\textsuperscript{[review, ChatGPT or Gemini: #1]}}}
+\newcommand{\interactive}[1]{} % Dec 18: interactive pointers are web-only (Rhea asked); build_report_page.py restores them on the web version
+% [NOTES] Dec 17: \webonly{...} shows on the web version only; the PDF drops it
+\newcommand{\webonly}[1]{}
+\newcommand{\webfig}[1]{a figure on the project page}
+\newcommand{\Webfig}[1]{A figure on the project page}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+% ---------------------------------------------------------------------------------------------
+
+%  (a) scratch block vs un-grokking (125 vs 142/174), (b) raw vs
+%    normalized penalty (90 vs 137/140/168), (c) symmetric outputs without generalization, no wd (91, 135, 170).
+% ---------------------------------------------------------------------------------------------
+\newcommand{\Fbar}{\bar F}
+\newtheorem{lemma}{Lemma}
+\theoremstyle{definition}\newtheorem{definition}{Definition}
+
+\title{Learned Equivariance During Training: Measuring and Certifying Rule-Following in Group-Operation Networks Without Knowing the Circuit \\
+\large }
+\author{Rhea Madhogarhia \\ New York University \textbar{} Honors Machine Learning \textbar{} Gautam Kamath}
+\date{December 2026}
+
+\begin{document}
+\twocolumn[{% Dec 18: figure under the title (Rhea approved); top row of Figure~\ref{fig:headline}
+\maketitle
+\begin{center}
+\includegraphics[width=0.92\textwidth]{headline_top.png}
+\captionof{figure}{Held-out accuracy (green) and equivariance defect (blue) on addition mod 113, aligned at each run's $t_{50}$ (dashed line; bold = median-$t_{50}$ seed). Most of the transformer's defect falls before held-out accuracy passes 50\%; most of the MLP's falls after.
+}\label{fig:teaser}
+\end{center}
+\vspace{0.5em}}]
+
+\begin{abstract}
+Can we verify, during training, that a network's outputs follow a rule without knowing the algorithm it uses to follow it? In group theory, a function is \emph{equivariant} when shifting its inputs shifts its outputs in the way the group's
+operation prescribes, and interpretability work on networks trained on group tasks describes their learned solutions
+this way~\citep{chughtai2023toy,wu2025unified}, but mostly by examining finished networks. This project asks a small version of that big question, and attempts to answer it during training, rather than post hoc. I measure an \emph{equivariance defect}, how far a network's outputs
+depart from one shared pattern, and a \emph{per-pair certificate}, a check of whether the shared pattern alone accounts for an individual correct answer, with room to spare. Both need the group's table, its full list of correct answers, but not the circuit the network uses or a
+Fourier basis. On addition mod 113, the task \citet{nanda2023progress} used to study grokking, the defect of a one-layer
+transformer starts falling 3.4k--7.1k steps before held-out accuracy passes 50\% and is half done before it in all 5
+seeds, while in a one-hidden-layer MLP the defect starts to move early but does most of its falling after accuracy rises. This suggests the MLP gets answers right before its outputs follow one shared pattern. Both orders hold when the training data
+is matched, and on addition mod 59 (where 4 of 5 transformer seeds generalize). Both networks reach 100\% held-out accuracy, yet after grokking the shared pattern accounts for every MLP answer but only about half of the transformer's (median 47\%, 9--62\% across seeds), so getting every answer right and following one
+shared pattern are different properties. Penalizing few-frequency structure in the outputs (on all inputs, never their answers) prevents generalization
+(5/5 seeds), while the same penalty in random directions does not (5/5).
+
+\end{abstract}
+
+\section{Introduction}\label{sec:intro}
+
+\tldr{A network can answer every held-out pair correctly without every answer following one shared pattern. I measure this during training using only the group's table.}
+% (page edit Dec 18: sentence restored at your request)
+I am interested in whether the approximations we use in ML are actually the right ones, and whether the stories we tell about what a network computes are faithful to what it actually does; this is the question behind mechanistic interpretability. Foundational mechanistic interpretability work such as \citet{nanda2023progress} is lucky to have a
+task we understand extraordinarily well: modular addition. It is a small, exact and testable instance of a larger
+question: how a system made of continuous weights and gradient steps comes to implement a discrete symbolic rule, and
+how exactly it does so. This project sits between developmental and
+mechanistic interpretability: it asks how something like a transformer comes to learn a rule during training. 
+The defect also tests whether the output-level symmetry implied by the rotation story, built and corroborated by the research community, emerges during training: if it stayed flat
+through grokking, the outputs would not be becoming symmetric as that story implies. Instead, the defect falls in every run
+that generalizes, but when it falls relative to accuracy depends on the architecture (Section~\ref{sec:timing}).
+
+\textbf{Grokking.} Grokking is the phenomenon where a small network trained on a simple math task, like modular
+arithmetic, first reaches near-perfect training accuracy, then, long afterwards, suddenly starts generalizing to
+examples it never saw~\citep{power2022grokking}. Interpretability researchers have explained what the network does once
+it generalizes: it represents each number as a rotation, and adds two numbers by composing their
+rotations~\citep{nanda2023progress}.
+
+\webonly{A related algorithm, based on representation theory, has been proposed for
+composition in any finite group~\citep{chughtai2023toy}; for addition mod 113 it reduces to the rotations of \citet{nanda2023progress}. Concretely, each number $a$ becomes an angle on a circle,
+$2\pi k a/113$ for a few key frequencies $k$, stored as its cosine and sine. Adding $a$ and $b$ means turning by $a$'s
+angle and then by $b$'s, so the angles add, and a full turn returns to 0, so the sum wraps around exactly as addition
+mod 113 does (Figure~\ref{fig:rotation}). The rotation explanation is one account of how the network carries out the group's rule.}
+\webonly{\begin{figure*}[t]
+\centering\includegraphics[width=0.8\linewidth]{rotation_schematic.png}
+\caption{
+The rotation explanation of modular addition~\citep{nanda2023progress}, drawn for one frequency. Left: each number is
+an angle on a circle. Right: adding two numbers composes their rotations, $R(a)R(b)=R(a+b)$. Illustrative values, not
+from a run.}\label{fig:rotation}
+\end{figure*}}
+\interactive{numbers on a circle, whether the trained network finds the circle, and the $a+2b$ test (the second input needs double frequency).}
+
+\textbf{Groups.} A \emph{group} is a set with an operation that combines any two elements into another element of the set, such as the numbers $0,\dots,p-1$ under addition mod $p$; combining is associative, there is an identity element (0 for addition), and every element can be undone by an inverse. Its \emph{table} is the full list of correct answers, one for every pair of inputs, like
+an addition table.
+
+The progress measures of \citet{nanda2023progress} only work with a known circuit (Section~\ref{sec:background}).
+Much of the mechanistic
+work, like most measurements of learned equivariance, examines finished networks, and the work I found
+that tracks symmetry during training either studies a different symmetry, checks input relations like commutativity, or aligns embeddings with a subspace built from the group's representations~\citep{jeong2026subspace}
+(Section~\ref{sec:background}); none of these
+uses a measure that needs only the group's table and also certifies individual answers.
+
+% [NOTES] Dec 17 (updated): the gap sentence above and the two questions below say the same thing two ways; the feedback sentence was cut at your request
+I ask two questions: can we track whether a known rule is being followed during training, and can we measure adherence
+to that rule without knowing the solution the network finds?
+
+% [NOTES] Dec 17 (updated): this paragraph and Contribution 1 below both describe the defect and certificate
+Instead of starting from the circuit a network has learned, I start from the group's table. A network is equivariant when shifting its inputs shifts its outputs the way the
+group says. To do this, I line up each pair's outputs relative to its correct answer (for addition, by their distance from it) and average them over the training pairs
+into one shared pattern. The equivariance defect measures how far the held-out outputs depart from it
+(Figure~\ref{fig:schematic}). A per-pair certificate then
+checks whether an answer stays close enough to the shared pattern that the pattern alone accounts for it (Figure~\ref{fig:schematic}).
+Neither the defect nor the per-pair certificate needs the network's circuit or a Fourier basis, and neither has to be known ahead of time. All they need is the group's table, which gives the correct output for every pair of inputs, and the network's current output scores on the training and held-out pairs.
+\begin{figure*}[t]
+\centering\includegraphics[width=\linewidth]{defect_schematic.png}
+\caption{
+A schematic, with no real data, of how the defect and certificate are computed, using made-up scores for 9 of the 113 answers. (1) Each pair's scores peak at its own correct answer. (2) Shifting each pair so its correct answer sits at slot 0 lines all the pairs up, so their correct answers match. (3) Averaging over the training pairs gives the shared pattern. The defect is how much the held-out pairs deviate from that pattern, and a pair is certified when its deviation that favors a wrong answer is smaller than the pattern's margin $M$.}\label{fig:schematic}
+\end{figure*}
+
+\paragraph{Contributions of this work.}
+\begin{enumerate}
+\item \emph{Method.} An output-level equivariance defect and a per-pair certificate that need only the group's table, not the circuit; they complement progress measures rather than replacing them (Section~\ref{sec:method}).
+\item \emph{Finding.} Getting every answer right and following one shared pattern are different properties: both architectures reach perfect held-out accuracy, but the certificate covers every MLP answer and only part of the transformer's, the transformer's defect is half done before held-out accuracy passes 50\%, while the MLP's is half done after it, and the two carry the rule differently inside (Sections~\ref{sec:timing} and~\ref{sec:race}; Table~\ref{tab:headline}).
+\item \emph{Interventions.} Penalizing few-frequency output blocks generalization while a matched random-direction penalty does not, and in the transformer, rewarding symmetry speeds generalization only with weight decay (Section~\ref{sec:interventions}).
+\end{enumerate}
+
+\begin{table*}[t]
+\centering\small
+
+\caption{Headline results. \yes{} = holds, \no{} = does not hold, --- = not tested. $^{a}$5 MLP runs at 30\% data and 3 at 40\%; in the other two 40\% runs held-out accuracy passes 50\% before step 3{,}000, where onsets start (Section~\ref{sec:setup}).}\label{tab:headline}
+\begin{tabular}{@{}p{0.42\linewidth}p{0.27\linewidth}p{0.27\linewidth}@{}}
+\toprule
+ & Transformer & MLP \\
+\midrule
+Defect half done before held-out accuracy passes 50\% (mod 113) & \yes{} 5/5 & \no{} 0 of 8 measurable runs$^{a}$ \\
+Same order at matched training data & \yes{} 5/5 at 40\% & \yes{} lag holds at 30\%, 5/5 \\
+Same order on addition mod 59 & \yes{} 4/4 that generalize & \yes{} lag, 5/5 \\
+Every held-out answer certified & \no{} median 47\% [9--62\%] & \yes{} 5/5 (and 5/5 on $S_5$) \\
+Few-frequency output penalty blocks learning & \yes{} 5/5 (random penalty: 0/5) & --- \\
+Rule confined to the 5 key frequencies & \yes{} non-key part 2--7\% & \no{} non-key part 61--98\% \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Background}\label{sec:background}
+
+\tldr{Earlier work explained finished networks, and recent work tracks symmetry during training. This report's measure needs only the table, checks each answer, and compares two architectures at matched data.}
+
+\begin{figure*}[t]
+\centering\includegraphics[width=0.9\linewidth]{related_work.png}
+\caption{
+How the defect and certificate compare with the closest published work: \citet{nanda2023progress}, \citet{wu2025unified}, \citet{shen2025training} and \citet{hwang2026intrinsic}. Blue: has the property; white: does not; light blue: partly; gray: a description. The first three rows are things other work does that this report does not.}\label{fig:related}
+\end{figure*}
+
+Grokking has been studied by reverse-engineering what a trained network computes, by explaining the mirage of plateaued held-out accuracy before the grok, and by tracking symmetry during training.
+
+\paragraph{What grokked networks compute.}
+\citet{power2022grokking} first reported grokking: small transformers trained on binary-operation tables reach
+near-perfect training accuracy early and near-perfect held-out accuracy only much later. That left open what the
+network had actually learned by then. \citet{nanda2023progress}
+reverse-engineered the algorithm a one-layer transformer uses for addition mod 113 (they call it the Fourier
+multiplication algorithm: numbers become rotations, and rotations compose) and defined ``progress measures'',
+quantities computed during training; one of them, the restricted loss, starts falling before the test loss does. The next question was whether this story is special to modular addition.
+\citet{chughtai2023toy} proposed a representation-theory algorithm that networks may use to compose elements of any
+finite group, and found mixed evidence that different networks learn the same circuits. \citet{stander2024cosets}
+argued instead that networks on permutation groups decompose the arithmetic using subgroups and cosets.
+\citet{wu2025unified} took a step toward unifying the two accounts: in their explanation the network is
+\emph{bi-equivariant}, $f(z\mid gx,\,yh)=f(g^{-1}zh^{-1}\mid x,y)$, and they turned it into compact proofs that
+lower-bound accuracy (at least 95\% for 45\% of their 100 S5 models) by comparing an idealized model's margin with its
+distance from the real one. Back on modular arithmetic, the solution turns out to depend on both the architecture and
+the operation. \citet{gromov2023grokking} gave an analytic solution for a two-layer MLP on modular
+addition built from cosines of the inputs; it shares ingredients with, but differs from, the transformer circuit of
+\citet{nanda2023progress}. \citet{nguyen2026discretelog} found a related rotation-like structure, in the discrete-log basis,
+in a grokked transformer for modular multiplication.
+
+\paragraph{Why grokking happens.}
+Why grokking happens at all is still debated. The existing accounts fall into roughly two groups, weight decay and weight size, and how and where structure is learned; Appendix~\ref{app:annot} annotates each source.
+
+\paragraph{Measuring symmetry.}
+\citet{gruver2023lie} measure, with the Lie derivative, how far a finished
+network is from equivariant: how far its outputs are from changing correctly when its inputs are transformed. \citet{shen2025training} tracked an equivariance error during training for 3D
+rotations on molecular tasks, finding that this error falls within 1k--10k steps. Closest to this report, \citet{hwang2026intrinsic} track a symmetry
+violation through training on algorithmic tasks: the divergence between the model's predictions on inputs that a
+symmetry says should match, such as $(a,b)$ and $(b,a)$ for commutativity. They find that generalization emerges as this
+violation falls, and add it to the training loss as an extra term, which makes grokking faster: held-out accuracy rises
+in fewer training steps. \citet{chou2026twospeeds} split grokking into slow representation learning and readout
+calibration and find that representations start changing before grokking in both MLPs and transformers. Concurrent with this work, \citet{jeong2026subspace} track how the embedding aligns with a target
+subspace computed from the group's representations and show that restricting the embedding to that subspace removes the
+delay. Group-equivariant architectures~\citep{cohen2016group} build a symmetry in through weight
+sharing rather than learning it.
+
+\paragraph{How this report differs.}
+The prior work closest to this project tracks symmetry during training. After surveying these interpretability tools, I decided I wanted an output-level measure because it needs a minimal amount of information: only the group's table, not a known circuit or a basis.
+A group's table is the full list of correct answers, including the correct answers to the held-out pairs. So when I say only the table is needed, I mean that no circuit or basis is needed. I line up the held-out scores by their correct answers, and this does not cause any data leakage between the held-out and training pairs.
+This report differs from prior work in four ways, and the work it is closest to is \citet{hwang2026intrinsic}:
+\begin{enumerate}
+\item Unlike Hwang and Park's commutativity and associativity checks, the defect measures the full two-sided shift symmetry (Definition~\ref{def:equiv}). This means it doesn't need a target subspace or a choice of related inputs, and because left and right shifts are measured separately, it also applies to non-commutative groups, which is the beauty of the bi-equivariance defect.
+\item Whereas Hwang and Park report a soft threshold of symmetry violation across runs, as noted in their Section 1, the defect in this report comes with a certificate for each answer.
+\item The symmetry reward is compared against a \emph{scrambled control}. I define the scrambled control as a reward of the same form and strength that keeps the correct answer at slot 0 but lines up the other 112 answers in a random order, drawn separately for each pair, instead of by their distance from the correct answer (results in Section~\ref{sec:interventions}).
+\item Hwang and Park's experiment without weight decay is a two-layer MLP at 80\% training data (their Figure 8; the number of runs is not stated), while this report compares transformers and MLPs, each trained on the same fraction of the pairs (Table~\ref{tab:headline} and Section~\ref{sec:timing}).
+\end{enumerate}
+
+% [NOTES] moved from the Discussion and condensed (Dec 18); Claude's sentences labeled at the ends of their lines
+\textbf{Related approaches.}
+\emph{Geometric deep learning} offers ``a constructive procedure to incorporate prior physical knowledge into neural architectures'' \citep{bronstein2021geometric}. The networks in this report have no symmetry built in; they learn it during training, nearly completely in the MLP and only partly in the transformer.
+\emph{Developmental interpretability} tracks the local learning coefficient (LLC), a measure from singular learning theory of how complex the network's current solution is (lower means simpler).
+\citet{hoogland2024loss} report that ``these changes in degeneracy coincide with significant changes in the internal computational structure'' of a transformer, and \citet{cullen2026basin} that, in \emph{quadratic networks}, ``LLC trajectories estimated from training data track the onset of generalisation''.
+Put simply, the LLC tells you \emph{when} the network's solution changes, and it works without knowing the task. The defect needs the group's table, but it tells you \emph{what} the solution changed to: whether the answers follow the rule, and which ones do.
+Related quantities appear in earlier work: the approximate bi-equivariance of \citet{wu2025unified}, measured on finished networks, and the equivariance error of \citet{shen2025training}, for 3D rotations. The version here is fitted on the training pairs and tracked through training.
+In \citet{shen2025training}, equivariance error is measured as the spread of a network's transformed predictions around their group average, which can also be described as the ``twirled'' prediction (their Section~2). The shared pattern here is that same kind of group average, taken over the table's pairs. What I change is that it is fitted on the training pairs only and tracked through training, paired with a per-answer certificate.
+
+\section{Method: measuring the rule}\label{sec:method}
+
+\tldr{As in Figure~\ref{fig:schematic}: line up each pair's scores relative to its correct answer (for addition, by distance from it), average over training pairs (the shared pattern), and measure how much of the held-out scores it leaves unexplained (the defect); a pair is certified when its deviation from that fixed pattern is smaller than the pattern's margin, which guarantees its answer is correct.}
+
+In constructing the defect, I started by checking the input embeddings and then realized I wanted to measure how far the network's output was from the group symmetry, following \citet{wu2025unified}. Rather than requiring a reconstruction of the network's internal circuit, I measure whether its output scores follow a shared pattern implied by the group symmetry. A defect of zero means that every pair follows the same aligned output pattern; a larger defect means that the shared pattern explains less of the variation in the network's outputs.
+
+For a finite group $G$, the \emph{table} is the full list of correct answers: for every pair of inputs $(x,y)$, the element $xy$; for addition mod $p$ it is the addition table, $(a,b)\mapsto a+b \bmod p$.
+\begin{definition}[Equivariance]\label{def:equiv}
+A network with scores $f(z\mid x,y)$ for each possible answer $z$ is \emph{equivariant} when shifting its inputs shifts
+its outputs the way the group says: shifting the left input by $g$ and the right input by $h$ shifts every score by $g$ on
+the left and $h$ on the right,
+\begin{equation}
+f(z\mid gx,\,yh) = f(g^{-1}zh^{-1}\mid x,y)\qquad\text{for all } g,h,x,y,z\in G,
+\end{equation}
+the bi-equivariance of \citet{wu2025unified}. In this report, ``equivariant'' always means this double-sided kind, with both inputs shifted at once, which is different from ordinary one-sided equivariance, where only one input is shifted.
+The left and right inputs are multiplied on the left and right, respectively. For addition mod $p$ the order doesn't matter, so the condition reads $f(z+g+h\mid a+g,\,b+h)=f(z\mid a,b)$. Every score just moves by the total amount $a$ and $b$ are shifted by, $g+h$.
+\end{definition}
+\paragraph{Circuit.} By the \emph{circuit}, I mean the network's internal algorithm, for example the rotations of \citet{nanda2023progress} or the
+representations of \citet{chughtai2023toy}. The defect and certificate below use the network's outputs and the group
+table, but not the circuit; ``without knowing the circuit'' in the title means only this.
+
+\paragraph{Pair.} A \emph{pair} is one question $(a,b)$, such as $3+5 \bmod 113$. Let $f(\cdot\mid a,b)\in\mathbb{R}^p$ be the
+network's logits on that pair, its 113 scores, one for each possible answer, centered per pair, since adding the same constant to every score does not change the prediction. The network's \emph{answer} to a pair is the whole model's top-scoring output. Line the scores up by distance from the correct answer, and average the lined-up pattern over the
+training pairs $\mathcal{T}$:
+\begin{align}
+F_{a,b}(s) &= f(a+b+s \mid a,b), \qquad s\in\mathbb{Z}_p, \label{eq:lineup}\\
+\Fbar(s) &= \frac{1}{|\mathcal{T}|}\sum_{(a,b)\in\mathcal{T}} F_{a,b}(s), \label{eq:fbar}\\
+\delta_{a,b} &= F_{a,b}-\Fbar . \label{eq:delta}
+\end{align}
+\begin{itemize}
+\item \emph{Slot} $s$: the answer $s$ steps above the correct one, so slot 0 is the correct answer.
+\item $F_{a,b}$, \emph{lined-up scores}: one pair's 113 scores, reordered by slot.
+\item $\Fbar$, \emph{the shared pattern}: the average of the lined-up scores over the training pairs, 113 numbers with one per slot (Figure~\ref{fig:shared}).
+\item $\delta_{a,b}$, \emph{deviation}: how far one pair's lined-up scores are from the shared pattern.
+\end{itemize}
+When every pair's lined-up scores are identical, the network is bi-equivariant (Definition~\ref{def:equiv}). Each pair's scores equal the shared pattern, $F_{a,b}=\Fbar$, so its deviation is zero, $\delta_{a,b}=0$.
+A defect of 0 also needs a positive margin $M$ (defined below) for the shared pattern to rank the correct answer first.
+
+\paragraph{Equivariance defect.} The equivariance defect (the \emph{defect} for short) is measured on held-out pairs $\mathcal{H}$:
+\begin{equation}
+D = \frac{\mathbb{E}_{(a,b)\in\mathcal{H}}\|\delta_{a,b}\|_2^2}{\mathbb{E}_{(a,b)\in\mathcal{H}}\|F_{a,b}\|_2^2}.
+\end{equation}
+A defect of 0 says that every held-out pair's lined-up scores equal the training average; it does not by itself say that the training pairs agree with one another, so on its own it does not prove exact bi-equivariance on the whole table. The scores are centered per pair, and the denominator is nonzero unless every held-out score equals its pair's mean.
+The defect is, roughly, the share of the held-out scores that this single shared pattern cannot explain: it works like $1-R^2$ in regression (subtract the shared pattern and see what fraction is left over)\webonly{; see \webfig{fig:defectratio}}. Because $\Fbar$ is fitted on training pairs but evaluated on held-out pairs, subtracting it can leave held-out scores slightly larger than they were, so $D$ can slightly exceed 1, as at step 450 in Figure~\ref{fig:shared}. A large defect is consistent with pair-specific behavior, such as memorized answers, but does not by itself identify the mechanism. In a general group, meaning any finite group, including ones like $S_5$ where the order of the inputs matters, shifting $a+b$ by $s$ becomes $x\,s\,y$.
+The defect at any step uses only that step's output scores, not information from later in training, so unlike the key-frequency share (Section~\ref{sec:setup}) it involves no hindsight. Still, it does need held-out (test) pairs whose correct answers come from the table, a trivial necessity, since that is a property of any test set. The timing markers in Section~\ref{sec:results}, however, compare the defect with its value after grokking, so the lead and lag are read off after training.
+I call it a \emph{defect} because it measures how far the network departs from its allegiance to the rule for solving the problem at hand. This is an established idea in mathematics: the defect of a quasimorphism, for example, measures how far $f(x+y)$ is from $f(x)+f(y)$. The everyday meaning fits too: to defect is to desert one allegiance or group for another. In this sense, ``group'' does not mean a mathematical group like $\mathbb{Z}_p$ or $S_5$, but the rule the network is meant to follow.
+\webonly{\begin{figure*}[t]
+\centering\includegraphics[width=0.9\linewidth]{defect_ratio_schematic.png}
+\caption{
+What the defect's number means, on made-up scores for 9 of the 113 slots. Left: held-out pairs (lines) follow the
+shared pattern (bars), so subtracting it leaves little and $D\approx 0.04$. Right: each pair has its own pattern, as in a
+lookup table; averaging them over the training pairs cancels out to an almost flat shared pattern, so subtracting it
+leaves almost everything and $D\approx 1$.}\label{fig:defectratio}
+\end{figure*}}
+
+\paragraph{Normalized defect.} As a training penalty, the plain defect can be \emph{gamed}: penalizing symmetry through the plain defect leaves that defect near 1 while the network still generalizes (numbers in Appendix~\ref{app:numbers}). A likely reason, which I have not tested, is that the plain defect compares raw score sizes, so the network can keep every pair's scores in the same shape but give each pair its own scale; the pairs then no longer line up, the defect stays near 1, and the answers stay right. The \emph{normalized defect} closes that route. It is the same ratio computed on each pair's 112 margins (the correct answer's score minus
+each wrong answer's score), z-scored within the pair (mean 0 and standard deviation 1 across its 112 slots), which removes differences in the overall scale of the margins across pairs, so the measure compares only their relative patterns. It is the version I use as a training penalty (result in Section~\ref{sec:interventions}). The z-scoring removes each pair's overall scale and offset, so the normalized defect measures only the shape of the margins, how each pair ranks its wrong answers. This is just to say that shape alone does not decide whether an answer is right, which is why the timing and certificate use the plain defect.
+\begin{figure*}[t]
+\centering\includegraphics[width=0.92\linewidth]{shared_pattern.png}
+\caption{
+What the defect measures, in one transformer run. Each panel plots held-out pairs' centered scores by slot (distance
+from the correct answer; slot 0 in the middle): the band covers 10--90\% of held-out pairs, thin lines are three
+example pairs, and the dark line is the shared pattern (mean over training pairs). At step 0 there is no shared pattern
+(defect 1.00). At step 450 the training pairs are memorized, so the shared pattern has a spike at slot 0, but held-out
+pairs do not follow it (defect 1.04, held-out accuracy 27\%). When held-out accuracy passes 50\% (step 20{,}112) the
+pairs have started to line up with one wavy pattern (defect 0.47); at the end (step 30{,}000) they follow it closely
+(defect 0.24, held-out accuracy 100\%). In short, equivariance predicts that each answer's centered score depends only on its offset from the correct sum (such as $+5 \bmod 113$), not on the specific pair.
+Y-scales differ by panel.}\label{fig:shared}
+\end{figure*}
+\interactive{40 held-out pairs' score patterns collapsing onto one shared pattern over training, with the certificate.}
+
+\paragraph{Per-pair certificate.} The certificate works for any finite group $G$ with $n$ elements. For a pair $(x,y)$,
+line up its scores as $F_{x,y}(s) = f(x\,s\,y \mid x,y)$ for $s\in G$, so that slot $s=e$ (the identity) is the correct
+answer $xy$; for $\mathbb{Z}_p$ this is the lining-up above with $e=0$. Let $\Fbar$ be any fixed reference pattern,
+$\delta_{x,y}=F_{x,y}-\Fbar$ the pair's deviation from it, and $M = \Fbar(e)-\max_{s\neq e}\Fbar(s)$ its margin: how far the pattern's
+correct-answer score sits above its best wrong answer.
+\begin{lemma}\label{lem:cert}
+Assume only the group's table (to line up the scores) and any fixed reference pattern $\Fbar$. If
+$\max_{s\neq e}\delta_{x,y}(s)-\delta_{x,y}(e) < M$, the network answers $(x,y)$ correctly.
+\end{lemma}
+\begin{proof}
+For every $s\neq e$,
+$F_{x,y}(e)-F_{x,y}(s) = \big(\Fbar(e)-\Fbar(s)\big) + \big(\delta_{x,y}(e)-\delta_{x,y}(s)\big) \ge M - \big(\delta_{x,y}(s)-\delta_{x,y}(e)\big) > 0,$
+so the correct answer has the highest score.
+\end{proof}
+Nothing in the proof uses addition mod $p$ or a Fourier basis, so the same check applies to $S_5$.
+Fitting $\Fbar$ on the training pairs keeps the reference pattern independent of the held-out pairs.
+In my implementation I
+certify pairs only when the reference pattern has a positive margin, $M>0$, and certify none otherwise. This ensures
+that the reference pattern itself ranks the correct answer first.
+The certificate is one-sided: a certified answer is always correct, but a
+correct answer need not be certified.
+This is a little like the margin in a support vector machine: the shared pattern ranks the correct answer first with a margin $M$, and an answer is certified when the pair's own deviation from the pattern is too small to close the margin gap (Figure~\ref{fig:certex}).
+Another way to think of a certified answer is that the shared pattern can vouch for it: the pattern puts the correct answer ahead by $M$, and the pair's deviations from the pattern are too small to let any wrong answer slip through. In other words, a pair is certified only if no wrong answer's deviation gain reaches $M$; wrong answers themselves are never certified. Because the correct answers are known, whether an answer is right can be read off the network's top score; what the certificate adds is whether the shared pattern alone accounts for that answer, and with how much room to spare.
+
+ The \emph{certified share} is the fraction of held-out pairs that pass; in transformers, for example, every held-out pair is answered correctly but only
+about half are certified (Table~\ref{tab:main}).
+
+Both the defect and the certificate are about the network's \emph{outputs}: they check answers against the shared pattern, and do not say whether its internal representations transform with the group or which circuit produces the answers. What the training runs add is a time axis, since, given only a network's outputs, the defect shows when during training they start to follow the rule, compared with when accuracy rises. Claims about internals in this report rest on separate measurements: the key and non-key parts of the neurons (Section~\ref{sec:race}) and the embedding action $A(g)$ (Appendix~\ref{app:s5emb}).
+I also consider an averaged bound from Markov's inequality: $\mathrm{err}_\mathcal{H}\le 4\,\mathbb{E}_\mathcal{H}\|\delta\|_2^2/M^2$, the bound promised in my proposal. It is vacuous for every transformer and for 4 of 5 MLPs, both at the last checkpoint and as a median over the checkpoints after grokking (Appendix~\ref{app:numbers}), so the per-pair form is the usable guarantee.
+
+\section{Experimental setup}\label{sec:setup}
+\tldr{Addition mod 113 with a one-layer transformer (30\% of pairs) and a one-hidden-layer MLP (40\%), 5 seeds each, plus crossed controls at the other fraction; addition mod 59 and $S_5$ as checks.}
+
+As planned in my proposal, I train small transformers and MLPs with weight decay on addition mod $p$ (for $p = 59$ and 113) and on composition in the permutation group $S_5$, following \citet{nanda2023progress} and \citet{chughtai2023toy}, saving checkpoints throughout. Each main setting uses five seeds (the $S_5$ transformer, three).
+
+Table~\ref{tab:setup} (Appendix~\ref{app:setupfull}) gives the details of every model and training setting (and Figure~\ref{fig:arch} shows where each experiment measures or changes the network); a few setup points are worth spelling out. Weight decay is $1.0$ except in the runs described as without weight decay, and the interventions use 2--3 seeds where noted. Transformer seed 3 passes 50\% at 28.4k of 30k steps, so I use a 40k-step retrain of it (same seed and settings;
+$t_{50}=25.2$k because of hardware nondeterminism).
+A frequency's \emph{power} is the squared size of its Fourier coefficient: how much of the embedding's variation is at
+that frequency. The 5 key frequencies are the ones with the most power in each
+run's final token embedding, held fixed over training. The \emph{key-frequency share} is the fraction of the embedding's power that falls in those 5 frequencies at each checkpoint; it is a progress measure in the spirit of \citet{nanda2023progress}, whose named measures are the restricted and excluded losses, and like them it relies on the Fourier structure being known (here, in hindsight).
+
+\paragraph{Design choices.} I compare the standard one-layer transformer of grokking studies with one-hidden-layer MLPs, the simplest networks that grok, to test whether the findings depend on the architecture. The main results were fixed first; confirmation runs were added afterwards with a pass rule written down beforehand, and analyses decided after seeing the results are labeled post hoc, to avoid moving the goalposts~\citep{simmons2011false,gelman2014crisis}. All runs were trained on one laptop; the full reasoning, hardware and run times are in Appendix~\ref{app:setupfull}.
+
+\paragraph{Time markers.} $t_{50}$ is the first step at which held-out accuracy passes 50\%. The defect's onset at
+fraction $f$ is the first step after 3{,}000 at which it has covered a fraction $f$ of its drop from the memorization
+level (median over steps 500--3{,}000) to its level after grokking (held-out accuracy $\ge 99\%$); I report $f=0.1$
+and $f=0.5$. Onsets equal to the first checkpoint after step 3{,}000 are only upper limits: the true onset may be earlier. Final defect and certified share are
+medians over the checkpoints after grokking, i.e.\ with held-out accuracy $\ge 99\%$; every table and figure uses this
+window. A measure's \emph{transition window} is the span over which it moves from its memorization value to its final
+value, from 10\% to 90\% of the change. Figures that show a single run use the seed whose $t_{50}$ is the median of the five.
+
+\section{Results}\label{sec:results}
+
+\tldr{In transformers, I found that the defect falls before accuracy and only about half of the answers are certified, but in the MLP, the defect finishes falling after accuracy and every answer is certified. The same order holds on another task, addition mod 59, and causal interventions, like penalizing few-frequency output structure, block generalization in transformers.}
+\subsection{One run in detail}\label{sec:onerun}
+
+\begin{figure*}[t]
+\centering\includegraphics[width=0.85\linewidth]{timeline_zp113_tf_s0_compact.png}
+\caption{
+One transformer run (seed 0, whose $t_{50}$ is the median across the five seeds): for each run, I measure held-out accuracy, defect, and certified share over training. The shaded band shows the range across the other four seeds, with trajectories aligned at each seed's $t_{50}$ (a hindsight-based alignment). The certified share cannot exceed held-out accuracy, because every certified answer is correct by Lemma~\ref{lem:cert}.
+}\label{fig:timeline}
+\end{figure*}
+\interactive{every held-out pair over training, right or wrong and certified or not.}
+
+I expected the defect to drop sharply as the network stops memorizing and starts generalizing (my proposal). Instead, there is no drop at memorization. The defect stays at about 1 through the plateau (1.00 at step 0, 1.04 at step 450, when the training pairs are memorized and held-out accuracy is 27\%, above the 1\% chance level because pairs whose swap $(b,a)$ was trained can be answered from memory; Appendix~\ref{app:posthoc}).
+It only starts to fall at 15.9k steps, 4.2k steps before held-out accuracy passes 50\% at 20.1k, and then descends and settles near 0.22, where the shared pattern holds.
+After grokking, the certified share in this run peaks at 75\% (step 22.8k) before falling to 37\% by the final checkpoint, even when held-out accuracy remains at 100\%. Across the five seeds, the peak certified share ranges from 31\% to 95\%, while the final share ranges from 1\% to 53\%. Over the same period, the defect rises, reaching 0.22--0.48 at the final checkpoint.
+
+\subsection{Transformers lead, MLPs lag}\label{sec:timing}
+\paragraph{Main comparison.}
+
+Architecture changes the timing relationship between held-out accuracy, output defect, and the other measures (Figure~\ref{fig:windows}). Time is normalized by each run's $t_{50}$, the step at which held-out accuracy first exceeds 50\%.
+In the transformer the defect is half done at $0.94\,t_{50}$, just before held-out accuracy passes 50\%; in the MLP it is half done at $1.41\,t_{50}$, after it.
+The MLP's frequency structure settles well before $t_{50}$ ($0.23\,t_{50}$, compared with $0.86\,t_{50}$ in the transformers), but its ``cleanup'' of memorizing neurons continues well after accuracy passes 50\%, reaching the halfway point at $3.26\,t_{50}$.
+
+A control with shuffled labels shows the defect is not simply tracking how much a transformer memorizes: the control transformer memorizes its
+training pairs (100\% training accuracy) but never generalizes (held-out accuracy at most 1\%), and its defect stays at
+1.00 for all 30k steps (1 seed).
+
+My aim with this comparison was to see whether the defect behaves the same way before generalization in both transformers and MLPs. In the transformer, the defect is half done before generalization; in the MLP it is not, because the defect starts falling early but does not finish until after accuracy. Thus, although both architectures reach perfect held-out accuracy, I see that their output-symmetry dynamics differ and that only in the transformer does the defect reach its halfway point before generalization.
+More investigation is necessary for the MLP.
+\paragraph{Matched data and a second prime.}
+
+At 30\% training data every onset is defined for both architectures, so the 30\% transformer and the 30\% MLP control are the cleanest matched timing comparison. The transformer's defect is half done 0.7--2.6k steps before $t_{50}$ and the MLP's 0.2--1.6k steps after it (5/5 seeds each). Transformers retrained on 40\% of pairs still lead (5/5) and keep a higher defect (0.20 against the MLP's 0.03), so the difference does not depend on the data share.
+
+The same split appears on a second prime in a confirmation run whose pass rule was written in advance. On addition mod 59, using the same data fractions as for mod 113 (30\% for the transformer and 40\% for the MLP), the transformer's defect is halfway down before held-out accuracy passes 50\% in all four seeds that generalize (out of five), by 3.1k--17.2k steps. The MLP reaches this point after accuracy passes 50\% in all five seeds, by 2.5k--5.0k steps. These runs use a simpler halfway marker, defined as the midpoint between the defect at memorization and its post-grokking value, so they are not included in Table~\ref{tab:main}.
+
+\begin{table*}[t]
+\centering
+\caption{Per-run summary, addition mod 113, 5 seeds per setting (median over seeds; range in brackets).
+Onsets are relative to $t_{50}$; negative = before. $^\dagger$MLP 40\%: the 10\% onset is at the first checkpoint after step 3{,}000 (the earliest that can count) in 3 seeds and
+undefined in 2. $^\ddagger$3 seeds; seeds 1 and 2 pass 50\% by step 2{,}965, inside the 500--3{,}000 baseline window,
+so their onset is undefined. The 30\% control has no such problem. $^\S$Matched-data control: transformers trained on 40\% of pairs, a confirmation run with its pass rule written in advance. The 10\% onset is over 4 seeds; seed 1's is at the first checkpoint after step 3{,}000. Final defect and certified share: medians after grokking (Section~\ref{sec:setup}).}
+\label{tab:main}
+
+\setlength{\tabcolsep}{4pt}\small
+\begin{tabular}{lcccc}
+\toprule
+ & Transformer (30\%) & Transformer (40\%)$^\S$ & MLP (40\%) & MLP (30\%, control) \\
+\midrule
+$t_{50}$ (k steps) & 20.1 [9.7, 25.2] & 6.8 [4.5, 9.5] & 3.0 [2.9, 3.2] & 9.9 [8.4, 10.6] \\
+defect 10\% onset (k) & $-5.0$ [$-7.1$, $-3.4$] & $-2.6$ [$-3.4$, $-2.0$]$^\S$ & $\approx 0^\dagger$ & $-3.1$ [$-3.4$, $-2.3$] \\
+defect 50\% onset (k) & $-1.2$ [$-2.6$, $-0.7$] & $-0.8$ [$-1.0$, $-0.2$] & $+1.1$ [$+0.9$, $+1.6$]$^\ddagger$ & $+0.6$ [$+0.2$, $+1.6$] \\
+final defect & 0.27 [0.22, 0.41] & 0.20 [0.13, 0.25] & 0.03 [0.01, 0.03] & 0.06 [0.05, 0.10] \\
+certified held-out share & 0.47 [0.09, 0.62] & 0.60 [0.08, 0.80] & 1.00 [1.00, 1.00] & 1.00 [1.00, 1.00] \\
+\bottomrule
+\end{tabular}
+\end{table*}
+\interactive{the defect against held-out accuracy across runs and settings (a still is Figure~\ref{fig:across}).}
+
+\paragraph{Caveats.}
+
+The key frequencies are picked from each run's final embedding (Experimental setup).
+So the key-frequency share has the advantage that at every step it is measured in frequencies chosen using the end-of-training results, which means I already know something about what makes the model successful instead of having to figure out what makes it successful.
+The defect, in contrast, uses only the group table and the training pairs' scores at the current step. Still, its 10\% onset comes within 0--0.5k steps of the key-frequency share's. Other measures inside the network move earlier, though (still exploratory; Figure~\ref{fig:early}).
+ The certified share varies widely across transformer seeds (9--62\% after grokking; seed 3, the 40k retrain, has a median of 0.09 after grokking and ends at 0.06). The claim is therefore about the gap between architectures, considering that the transformer has a median certified share of 47\% after grokking, while every MLP seed reaches 100\%, not about a precise certified fraction for transformers. Dropping seed 3 does not change this conclusion (Appendix~\ref{app:numbers}).
+\paragraph{Robustness and a simpler baseline.}
+Three checks on the same runs, chosen after a review of a draft, are in Appendix~\ref{app:posthoc} (Table~\ref{tab:reviewer}).
+The split does not come from the hindsight in the onset rule: with a fixed cutoff, the transformer's defect drops below 0.75 1.1--3.5k steps before $t_{50}$ and the 40\% MLP's 0.3--0.7k steps after it (5/5 seeds each).
+It also holds on held-out pairs whose swap $(b,a)$ was not trained either.
+The defect is not, however, an earlier signal than the held-out loss.
+In the transformer, the mean held-out loss is also half done before $t_{50}$ (0.7--2.6k steps, depending on the onset rule), before the defect in 2 of 5 seeds under the rule in Table~\ref{tab:reviewer} and at or before it in all 5 under the rule in Table~\ref{tab:main}.
+What separates the architectures is that the held-out loss is half done at or before $t_{50}$ in every setting, while the defect is half done before it only in the transformer.
+The split is also not just confidence in the correct answer: computed on the wrong answers only (the correct slot removed), the defect is half done 0.4--2.6k steps before $t_{50}$ in the transformer and 0.7--2.9k steps after it in both MLP settings.
+Almost all of the held-out defect is spread among the held-out pairs themselves; the mismatch between the training and held-out averages is at most 0.002 after grokking.
+
+\paragraph{Post hoc checks.}
+Two analyses chosen after seeing the results are in Appendix~\ref{app:posthoc}: in the MLP, a version of \citet{hwang2026intrinsic}'s commutativity violation is half gone before held-out accuracy passes 50\%, suggesting that the MLP's lag is in the full shift symmetry, not in commutativity; and the transformer's certified share falls after grokking mainly because held-out pairs drift away from the shared pattern.
+
+\subsection{Interventions on output structure}\label{sec:interventions}
+\paragraph{Penalizing few-frequency output structure blocks generalization.}
+
+\begin{figure*}[t]
+\centering\includegraphics[width=0.92\linewidth]{necessity_compact.png}
+\caption{
+Blocking few-frequency output stops generalization. Fourier output penalty ($\nu=1$): 5/5 runs memorize and never
+pass 50\% held-out (peak 26.5--28.5\%, ending at 21--28\%). The same penalty in random directions: 5/5 reach 100\% ($t_{50}$
+15.0--20.9k). Other strengths ($\nu=0.01$, 0.1, 10) and a 90k-step run also end at 19--24\%.}\label{fig:necessity}
+\end{figure*}
+I added a penalty $\nu\cdot S$ to the loss, where $S$ is the share of the output scores' Fourier power that falls in
+their 5 strongest frequencies, computed over all (held-out pairs included) $113^2$ inputs (Figure~\ref{fig:necessity}), without using labels.
+(So unlike the defect, which is fitted on training pairs only, this penalty sees every input, though never an answer. In machine-learning terms, this makes it a \emph{transductive} intervention, not label leakage.) The penalty therefore discourages
+few-frequency structure in the outputs without telling the network any answers. So the block comes from removing the
+frequency structure, not from penalizing the output in general.
+
+Applied after grokking, the same penalty does not undo the rule (lowest held-out accuracy 91.6\% at $\nu=1$ and 90.2\% at ten times that strength; preliminary, 1--2 seeds; Appendix~\ref{app:figures}).
+
+The penalized runs end at 21--28\% held-out accuracy (peak 26.5--28.5\%), well above the 1\% chance level, and they answer only pairs whose swap $(b,a)$ was trained: 70.8--94.2\% of those, but 0.0--0.1\% of held-out pairs whose swap was also held out (5 seeds).
+Applied to the token embeddings instead, the penalty was undone by later layers, which rebuilt the structure, only at strength $\nu=10$ (1 run); at $\nu=1$ the run never generalized in 30k steps.
+Penalizing the Fourier structure of the neurons instead (2 runs) has the same effect: the output's frequency concentration stays near 0.2 and held-out accuracy at 28\%, so few-frequency structure matters in the neurons as well as in the outputs.
+The penalty acts on the few-frequency share, not on the defect, so these runs also do not show that equivariance itself causes generalization.
+Penalizing the shape of the output pattern, through the normalized defect, also blocks generalization (27--29\% held-out, 5 seeds; Appendix~\ref{app:numbers}), which further confirms that taking structure out of the outputs during training keeps the network from finding the rule.
+
+\paragraph{Rewarding the symmetry.}
+
+With weight decay, adding the symmetry reward makes held-out accuracy pass 50\% much sooner: $t_{50}$ is 1.3--3.8k
+steps against 13--21k for the same seeds without it, 3.4--15$\times$ faster (reward strength 1: 3 seeds; 0.1: 2 seeds).
+The scrambled control (Section~\ref{sec:background}), with weight decay and 30\% training data, leaves held-out
+accuracy at 29--30\% for 30k steps (2 seeds), so the speedup comes from the arrangement the reward asks for, not from
+adding a reward of that size. Without weight decay, the reward gives the transformer nearly symmetric outputs (defect 0.09--0.13) but
+only 24.6--29.1\% held-out accuracy (5 seeds), so equivariance alone does not make the model's answers right.
+The shared pattern alone still picks the correct answer in these runs (margin $M$ of 16.4--18.6 at the end of training), but most held-out pairs deviate from it by more than that, so only 3.1--4.8\% are certified.
+Further, an MLP rewarded the same way does generalize (98.3--98.7\%, 3 seeds; Figure~\ref{fig:q3}).
+
+The symmetry reward is computed only on training pairs. With weight decay, however, the held-out pairs become symmetric too. Their defect ends at 0.00, and 99.8--100\% of their answers are certified (5 runs).
+Rewarding only at the start and then training normally leaves a lasting head start: with the reward until step 1{,}000, held-out accuracy passes 50\% at 0.9k steps against 20.1k without it (seed 0) and at 6.6k against 13.2k (seed 1), with at most a small dip after the reward stops (0.54 to 0.48) and no return to memorizing (preliminary, 3 runs; Figure~\ref{fig:sympen}).
+So an early reward is a possible way to speed up generalization.
+
+\subsection{Where the rule lives}\label{sec:race}
+
+\begin{figure*}[t]
+\centering\includegraphics[width=0.88\linewidth]{race_compact.png}
+\caption{
+Accuracy of the network run on only the key part of its MLP neurons, or only the non-key part. Transformer: the non-key part holds the memorized training answers and fades; the key part takes over before $t_{50}$ (end: the non-key part answers 2--7\% of held-out pairs). MLP: the non-key part also answers held-out pairs (peaks 97.5--100\%; 61--98\% at 100k steps). Each run's key frequencies are the 5 with the most embedding power at its last checkpoint (hindsight).}
+\label{fig:race}
+\end{figure*}
+\interactive{the key and non-key parts of the neurons over training, for 5 seeds of each architecture.}
+
+Each MLP neuron's activation, as a function of the inputs $(a,b)$, splits into a \emph{key part}, its components at the
+key frequencies (terms in $\cos(ka)$, $\cos(kb)$ and $\cos(k(a\pm b))$ and the matching sines), and a \emph{non-key part},
+everything else. Figure~\ref{fig:race} runs the network on each part alone. Midway through training, at each seed's checkpoint where the full network answers about 47\% of held-out pairs, the network run on only the key part answers 80--90\% while the full network answers 44--50\% (5 seeds); because the key frequencies are picked at the last checkpoint, this uses hindsight and does not show that the rule was in place before accuracy shows it. Each tuned neuron's input is 93--98\% explained by $A\cos(\omega a+\varphi)+B\cos(\omega b+\psi)$ with $A\approx B$ (medians over tuned neurons, transformer seed 0 and MLP seed 0), the phase-aligned form of \citet{nanda2023progress} and \citet{gromov2023grokking}.
+
+One reading is that the MLP spreads its rule over more than 5 frequencies: with a wider set of 13--15 frequencies removed
+instead of 5, the rest still answers 8--98\% of held-out pairs depending on the seed; why it varies so much is open.
+
+One possibility is that the split itself fits the transformer better than the MLP: the key part is the 5 frequencies with the most embedding power, the sparse solution of \citet{nanda2023progress}, so for the MLP, whose rule uses 13--15 frequencies, the ``non-key'' part still holds parts of the rule.
+
+This does not conflict with the MLP's low defect (0.014--0.032 at the last checkpoint) and 100\% certified share: outputs that depend only on how far each answer is from $a+b$ are shift-equivariant whatever number of frequencies they use, so the defect measures whether the outputs follow one shared pattern, not how many frequencies that pattern uses.
+
+\paragraph{Testing the rotation account on $a+2b$.}
+The rotation account also makes a checkable prediction on a new task, $a+2b$: the second input's table must carry each key frequency $k$ at double the rate, $2k$. One-hidden-layer MLPs, which have separate tables for $a$ and $b$, learn this: in 10/10 seeds they reach 100\% held-out accuracy within 30k steps, with all 5 of $b$'s top frequencies at double $a$'s. The transformer, with one shared embedding, stays below 1\% held-out accuracy for 40k steps (5 seeds).
+
+\subsection{Beyond addition: a non-commutative group}\label{sec:s5}
+
+I also wanted to do some preliminary testing on tasks other than modular addition that still have a group structure, since the defect needs only the group's table. So I ran the same experiment on $S_5$, the group of the 120 permutations of five objects, where $a\circ b\neq b\circ a$ and checks based on commutativity do not apply, which makes it a clean test. One-hidden-layer MLPs on $S_5$ reach 100\% held-out accuracy in all 5 seeds, with a held-out defect that is very small after grokking (0.005--0.019). This is a good initial result, but the work should be continued before concluding whether the defect is an accurate measure for tasks other than modular addition. Every held-out answer is also certified, computed without irreducible representations, cosets or any other basis. A separate check on the embedding vectors themselves is in Appendix~\ref{app:s5emb}. The $S_5$ transformer is fragile: 1 of 3 seeds generalizes, so I make no transformer claim on $S_5$.
+
+\section{Discussion and limitations}\label{sec:discussion}
+
+\subsection{What might an equivariance defect mean for mechanistic and developmental interpretability}\label{sec:disc-interp}
+
+The equivariance defect measures how far a network's outputs depart from the bi-equivariance studied by \citet{wu2025unified}.
+Wu et al.\ translate their explanation of one-hidden-layer networks, mainly on $S_5$, ``into a compact proof of model performance,'' which ``gives a $\geq$95\% accuracy bound for 45\% of the models [they] trained'' (abstract). This report instead estimates the shared pattern from the training pairs and measures output-level symmetry directly from the network's scores.
+This means that my method does not need a proposed mechanism in advance and can be computed at every checkpoint from the whole model's final output scores on the training and held-out pairs, for transformers as well as MLPs, before any circuit has been identified.
+One shortcoming of my work is that Wu et al.'s bound checks a proposed explanation of how the network computes its answers (their idealized model), but my certificate only checks each answer against the network's own average pattern.
+It also does not decide between the two accounts of how networks compose elements of $S_5$: through group representations \citep{chughtai2023toy} or through subgroups and cosets \citep{stander2024cosets}. Both accounts imply bi-equivariance, so the defect is agnostic about which mechanism is used.
+
+Interestingly, \citet{chou2026twospeeds}'s representation measure moves before grokking in MLPs, while the MLP's output defect moves after accuracy. These are different quantities. The findings are therefore compatible, and the MLP results suggest that internal structure associated with the rule can emerge before it is expressed as a shared output pattern across input pairs.
+
+The defect and certificate test whether the structure an interpretation proposes, here bi-equivariance, shows up in the model's behavior. My measures do not find or replace the circuit, and in this report they test one proposed structure on small group tasks.
+
+\textbf{Whether a rule or a shortcut is learned.} Accuracy alone cannot tell whether a model learned the task's rule or something narrower; the defect and certificate check whether the outputs obey the task's structure, which says more than accuracy, here in a small controlled setting.
+
+\subsection{Interpreting the results}\label{sec:disc-results}
+
+Both architectures get every held-out answer right, but the certificate covers every MLP answer and only about half of the transformer's (median 47\% after grokking, Table~\ref{tab:main}). A certified answer is one whose scores sit close enough to the shared pattern that the pattern alone accounts for it, so every right answer of the MLP is certified against one shared pattern, while about half of the transformer's right answers are not certified by it. Why those answers are right is out of the scope of this report. The certificate looks only at the outputs, so it does not necessarily have the power to tell us which parts inside the network matter.
+In particular, an answer that is not certified is not shown to depend on a part of the network that breaks the symmetry: the bound is conservative, so it says only that the shared pattern alone does not account for that answer with room to spare.
+After grokking, the transformer's held-out pairs drift from the shared pattern, mostly in scores that do not change the answer (post hoc; Appendix~\ref{app:posthoc}); one untested possibility is leftover memorization.
+
+Output-level symmetry follows accuracy in MLPs, and why is open. It is not an artifact of how the defect is built (Appendix~\ref{app:numbers}).
+The MLP results suggest a sequence in which frequency structure emerges internally before it is fully expressed in output symmetry: neuronal structure reaches half formation 0.5--0.7k steps after $t_{50}$, followed by output symmetry 0.9--1.6k steps after $t_{50}$. This ordering is descriptive, and I did not test whether one causes the other.
+The MLP's rule also uses more frequencies than the transformer's (13--15 against 5), but the defect does not depend on how many frequencies the shared pattern uses, so this alone cannot explain the lag; neither neuron cleanup nor the spread of margins explains it (Section~\ref{sec:future}).
+A guess, which nothing measured here tests, is that more of the MLP's neurons and inputs carry the rule, so its outputs take longer to settle onto one pattern.
+
+If we look at the results for both the penalty and the reward, they push the output structure in opposite directions and move generalization in opposite directions. Removing few-frequency output structure blocked learning (21--28\% held-out at the end, from scratch), and rewarding the symmetry with weight decay sped it up (50\% held-out 3.4--15$\times$ sooner, while the scrambled reward stays at 29--30\%). Because these were interventions rather than observations, they suggest that, in this setting of modular addition, output structure helps the network find the rule, and that the relationship between output structure and rule learning is more than a correlation. Still, the facts that weight decay matters and that the penalty does not undo the rule after grokking both limit this explanation.
+Applied after grokking, the same penalty does not undo the rule. Together, these results suggest that the penalty prevents the network from finding the few-frequency solution, rather than showing that few-frequency outputs are necessary to maintain it. One possibility is that, after grokking, the neurons continue to compute the rule while the penalty changes only how the model scores incorrect answers. This explanation is untested.
+
+In my Science of Deep Learning project (\href{https://rheasrepos.github.io/whats-the-delay-grokking/}{``What's the delay?''}), editing the token embedding toward the task's Fourier structure partway through the plateau made the transformer generalize within 130--610 steps instead of 650--21{,}150, saving a median 90--97\% of the remaining training time.
+Here the defect falls before accuracy and removing few-frequency output structure blocks learning. That research used different measures, metrics, runs and training from this report, but the results seem consistent with each other, though they do not necessarily confirm each other.
+An open question that connects them: when the embedding edit shortens the plateau to a few hundred steps, does the defect also fall within those steps, and so still lead accuracy? I have not tested this.
+
+\subsection{Limitations and scope}\label{sec:limits}
+The main results use one small task (addition mod 113, with mod 59 and $S_5$ as checks) and one architecture per family, a one-layer transformer and a one-hidden-layer MLP, so they show that the order of symmetry and accuracy can depend on the architecture, not that it does in general. The transformer and the MLP also differ in how they embed the two inputs and in their size, so ``architecture'' here means these two configurations, not architecture in isolation.
+
+These experiments were performed on a toy transformer, built from some of the smallest components of large language models. I make no claims about large language models, only that more research is needed to determine whether these findings suggest directions for understanding them.
+
+The certificate lines up each pair's scores by its correct answer, which comes from the group's table, so it can only check answers where the rule is known. It is not a way to verify a model's answers to questions whose correct answer is unknown, such as in LLMs.
+On $S_5$, the transformer generalizes in only 1 of 3 seeds, so Section~\ref{sec:s5} reports the $S_5$ results for MLPs only.
+The $S_5$ runs therefore show that the method applies to a non-commutative group, but they do not repeat the transformer--MLP comparison.
+The finding that the output penalty does not undo the rule once it is learned rests on 1--2 seeds and is preliminary.
+
+Overall, this report does not intend to make any broad claims about how to make AI safe, solve interpretability, or prove that all neural networks learn algorithms. I also do not claim to provide a general way to verify the outputs of models.
+
+\section{Future work and open questions}\label{sec:future}
+\tldr{One surprising finding was that the MLP's outputs become symmetric only after it generalizes. This project did not investigate this further, but I think it is an interesting area for further research.}
+\begin{itemize}
+\item \emph{Why does the defect lag behind accuracy in MLPs but lead it in transformers?} Neuron cleanup explains the transformer's lead but not the MLP's lag (0/10 runs).
+Nor does the spread of margins: when held-out accuracy first passes 50\%, how much the margin (the correct answer's score minus the runner-up's) varies across held-out pairs, measured as its standard deviation over its mean, overlaps between the two architectures (12--264 for the mod 113 MLPs, 2--18 for the transformers).
+\item \emph{Why do held-out pairs drift from the shared pattern after grokking?} A post hoc check shows that the certified share of held-out pairs falls because the pairs' deviations from the shared pattern grow, not because the margin shrinks (Appendix~\ref{app:posthoc}). I do not know what drives the drift while accuracy stays at 100\%. One untested idea is that once every answer is right, cross-entropy barely constrains how the wrong answers are ordered, so their scores can drift while the correct answer stays on top. Consistent with this, from its lowest point to the last checkpoint the full defect rises in 4 of 5 seeds (largest: 0.11 to 0.39), while the decisive defect, which compares only the correct answer with the runner-up, stays at or below 0.08. Still, I have no conclusive answer to this question yet.
+
+\item \emph{Controls not yet run.} Three controls would sharpen the intervention results: a Fourier penalty applied only to training inputs, so that it sees the same pairs as the symmetry reward; the reward and the scrambled control matched in gradient size, not only in loss weight; and a grid of reward strength against weight decay. A comparison with other Fourier-based progress measures would also show what the defect adds beyond them.
+\end{itemize}
+A longer, more open list of my open questions is in Appendix~\ref{app:open}.
+
+\section{Conclusion}\label{sec:conclusion}
+
+Much of interpretability is about demystifying accuracy, and this project shows that correct answers do not imply that every output follows one rule: both architectures reach 100\% held-out accuracy, but the certificate covers every MLP answer and a median 47\% of the transformer's after grokking.
+How the two relate over training also depends on the architecture: the transformer's defect starts falling 3.4--7.1k steps before held-out accuracy passes 50\%, while the MLP's finishes after it, at matched data and on addition mod 59, so the relationship between getting answers right and following the rule may differ between architectures.
+In the MLPs, the neurons' frequency structure is half formed before the output symmetry is, so internal structure and output-level rule-following are not the same event.
+My proposal promised a way to watch grokking, a bound, and a regularizer. The equivariance defect and its per-answer certificate work, using only the group's table and not the circuit; the averaged bound is vacuous, because it comes out above 1 and so cannot rule out any error rate; and in the transformer, rewarding the symmetry speeds up grokking only with weight decay, while removing few-frequency output structure blocks it.
+\todo{Before sending: run the report through Grammarly (the AI-use statement says you did); trim to 8 pages, then search main.tex for prove, proof, law, 42\%, 5--15 and pre-regist, and check that the draft, preliminary and 1-seed labels survived.}
+
+\section*{AI-use statement}
+I used Claude (mostly Cowork and Claude Code) as an organizational tool to keep me on track this quarter. I set timelines and deadlines for myself for
+experiments to keep myself accountable. Claude was also helpful in organizing my thoughts while drafting the report. I used my personal Claude Pro plan to help me code and scaffold these experiments: Claude (Anthropic) wrote most of the code and figure scripts with me, ran the numpy-only analyses, drafted the definitions in Section~\ref{sec:method}, filled in numbers from the repository, and set up the scaffold of this report. I designed the research questions and chose the checks; for the confirmation runs I decided on the pass rules before running them, to avoid changing the goalposts, and analyses decided after seeing results are labeled post hoc. I ran all PyTorch training. I am responsible for writing and editing all text that makes it into this final report. Claude assisted with drafting and editing the writing as well, but I take responsibility for all prose and analysis, and the sentences you are reading in this report are mine (I did ask AI to draft part of this AI-use statement so it could come from the source). The ideation of which layers to sweep and how to construct, change, or measure the defect was completely AI unassisted.
+In the days before the report was due, I used ChatGPT and Gemini (I did not use these AI tools while I was doing work with Claude Code and Cowork, so I treated this as a ``second and third AI review/opinion'') as external reviewers of my writing, flagging repetition, overstated claims, or where I could make my discussion and prose more concise, and suggesting framing, since I tend to be a heavy-handed typer and wanted to respect the 8-page limit. Some of ChatGPT's organizational advice partially made it into the report, specifically about the length of my Background and Introduction and moving certain results to the appendix, which I ultimately agreed with.
+I also ran a draft through paperreview.ai, an AI paper reviewer from Stanford, as another external review.
+I also used Grammarly to check spelling and grammar.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+% Dec 18 (Rhea): Acknowledgments and Code moved after the references
+\section*{Acknowledgments and disclosure}
+% [NOTES] factual disclosure, from your message; no Claude label (you said it doesn't need one, Dec 18)
+This project is separate from my Science of Deep Learning project~\citep{madhogarhia2026delay}: it has its own repository, training scripts and runs, and uses no checkpoints from it. Both study the plateau between memorization and generalization that I define in that report, and Figure~\ref{fig:windows}, the interactive figures and a run-viewer tool borrow visualization ideas and code I first developed while making that report (no data from that project is used).
+
+\section*{Code and interactive figures}
+Code, run configurations and the scripts behind every figure and table: \url{https://github.com/rheasrepos/project-grokking-defect}. Interactive figures and animations (they play inline there): \url{BLOG-URL}.
+\todo{Pick the blog URL. For SDL the post was a self-contained page on GitHub Pages (rheasrepos.github.io/whats-the-delay-grokking/) with a raddotcom note linking to it from rheamad.vercel.app; the same here would be rheasrepos.github.io/project-grokking-defect/. Make the repository public before submitting if it is not.}
+
+\clearpage
+\onecolumn
+\appendix
+\section*{Appendix}
+\noindent Supplementary material: animations, supporting numbers, the $S_5$ embedding check and additional figures.
+
+\section{Animations}\label{sec:interactive}
+
+Four animations play on the project page (\url{BLOG-URL}). Each watches the network's hidden neurons (in the transformer, the neurons of its MLP layer) during one training run (transformer seed 0, MLP seed 0, and an MLP at 80\% data without weight decay), and slows down and pauses, with a caption, at the moments marked in Section~\ref{sec:setup}: training pairs memorized, the defect starting to fall and halfway down, and held-out accuracy passing 50\% and reaching 99\%. What they show is the rotation story of Section~\ref{sec:intro} forming: at first each neuron's activity is a mix of many waves, and over training many neurons come to respond to the first number $a$ as one clean wave at one of a few key frequencies.
+\webonly{\emph{How to read the first animation (transformer seed 0).} Seven neurons are shown. On the left, each neuron's activity as $a$ goes from 0 to 112 (averaged over $b$; color runs from purple at 0 to yellow at 112). In the grid, one neuron's activity is plotted against another's: two neurons that carry the same frequency, a quarter-wave apart, trace a circle (a cosine and a sine), the same wave traces a straight line, and unrelated neurons give a cloud. The circles appearing during training are the numbers being placed around a circle; adding to $a$ moves around it. The 3-D coil is one such pair plotted against $a$ itself. The bottom panel shows training and held-out accuracy with the current step marked.}
+
+\webonly{\emph{How to read the other three (transformer seed 0, MLP seed 0, MLP at 80\% data without weight decay).} Every neuron is one dot. Around the circle sit stations, one for each key frequency and one for all other frequencies together; a dot is pulled toward each station by the share of that neuron's activity that frequency explains. A neuron that mixes many frequencies sits near the center, and a neuron tuned to one frequency sits at that station's edge; short trails show where each dot came from. Watching the dots leave the center for the key-frequency stations is watching the network settle on its few key frequencies.}
+
+\section{Supporting numbers}\label{app:numbers}
+\paragraph{Defect variants in the MLP.} Rebuilding the defect in other ways (normalized, decisive margin, a composition form, and the share of scores the shared pattern leaves unexplained) does not change the MLP's timing: at the halfway point no variant leads accuracy in more than 1 of 5 seeds in any MLP family (mod 113, mod 59, $S_5$). At 10\% of the way down, the defect does lead in the mod 113 MLPs (5 of 5 seeds, a median 0.5k steps earlier), so the MLP's defect starts to fall slightly before accuracy rises but does most of its falling after. \citet{hwang2026intrinsic}'s commutativity violation is the exception: it is half gone before accuracy passes 50\% in the MLPs (Appendix~\ref{app:posthoc}).
+
+\emph{Seed 3 sensitivity.}
+Dropping transformer seed 3, or using its original 30k-step run, changes no conclusion: the defect still leads in every seed, and the median certified share is 0.54 or 0.47.
+
+\emph{Gaming the plain defect} (Figure~\ref{fig:robust}). In the runs that penalize symmetry through the plain defect (3 seeds), the network keeps that defect near 1 (0.99 at the end) and still generalizes (99\% held-out accuracy), while the same penalty on the normalized defect blocks generalization (27--29\%, 5 seeds).
+
+The penalty was expected to block learning, because the grokked solution makes the outputs symmetric and the penalty pushes away from symmetry. The network still learns because it can meet the penalty harmlessly: giving each pair a different size of score for its correct answer breaks the plain defect without changing which answer wins, and the normalized defect removes exactly such changes. In Figure~\ref{fig:robust} this shows in the two \texttt{symneg1} panels, where the plain defect stays at 1 while accuracy reaches 100\%. The two measures differ most in the MLP runs at 80\% training data that reward commutativity without weight decay (plain about 0.55, normalized about 0.78): the raw scores partly line up, but the shapes of the margins do not.
+
+\emph{Run times.} A 30k-step transformer run took about 14--15 min
+(10--12 min at 40\% data), a 100k-step MLP run about 6 min, and the mod 59 and $S_5$ runs under 8 min each; a few runs
+took much longer because the machine was busy or asleep.
+
+\emph{Averaged bound.} The averaged bound (Section~\ref{sec:method}) comes from Markov's inequality: if the average leftover is small, few pairs can have a large one.
+It is above 1, and so vacuous, for every transformer and for 4 of 5 MLPs; the exception, MLP seed 4, gives 0.81 at the last checkpoint and 0.89 as a median over the checkpoints after grokking.
+
+\section{Embedding group action on $S_5$}\label{app:s5emb}
+This check looks at the embedding vectors themselves rather than the output scores, and finds a one-sided group action: there are matrices $A(g)$ with embedding$(gx)\approx A(g)\,$embedding$(x)$ that compose like the group, $A(g)A(h)=A(gh)$ (left defect 0.00--0.06 for one input, right 0.00--0.07 for the other; 3/3 seeds, confirmation runs). Figure~\ref{fig:irrep} shows this over training.
+
+\section{Annotated bibliography: why grokking happens}\label{app:annot}
+
+\emph{Weight decay and weight size.}
+\begin{itemize}
+\item \citet{varma2023circuit}: weight decay slowly favors a more efficient circuit over memorization.
+\item \citet{liu2023omnigrok}: training and test loss are tied to the size of the weights.
+\item \citet{kim2026weightdecay}: derives grokking times from weight decay in linear models and tests them on addition mod 17.
+\end{itemize}
+\emph{How and where structure is learned.}
+\begin{itemize}
+\item \citet{kumar2024lazy}: training shifts from lazy to rich feature learning.
+\item \citet{liu2022towards}: structured representations form.
+\item \citet{minegishi2025bridging}: good subnetworks are found.
+\item \citet{madhogarhia2026delay} (a separate project of mine): editing the token embedding toward the task's Fourier structure partway through the plateau made the transformer generalize within 130--610 steps, against 650--21{,}150 without the edit. Structure in the embedding is enough to end the wait, though that does not show it is what ends the wait in ordinary training.
+\end{itemize}
+\emph{Hidden progress.}
+\begin{itemize}
+\item \citet{barak2022hidden}: show progress that loss and error do not reveal before an abrupt jump.
+\end{itemize}
+
+\section{Setup}\label{app:setupfull}
+\paragraph{Hardware.} All runs were trained on a 14-inch MacBook Pro (Apple M4 chip, 16 GB memory) with PyTorch's MPS backend (run times in Appendix~\ref{app:numbers}).
+
+\paragraph{Design choices.}
+\textbf{Why MLPs and transformers.} I use these two architectures because the one-layer transformer of \citet{nanda2023progress} is the standard model in
+studies of grokking and a small transformer of the kind used in language models, while one-hidden-layer MLPs are the
+simplest networks that grok and have known solutions~\citep{gromov2023grokking,wu2025unified}. Comparing the two tests
+whether the findings depend on the architecture; Section~\ref{sec:timing} shows that the order does.
+
+\textbf{Protocol.} The main results were fixed first. \emph{Confirmation runs} were added afterwards, and for
+each of them I wrote down beforehand what result would count as a pass (its ``pass rule''), so the outcome could not
+shape the test. Analyses described as ``post hoc'' were decided after seeing the results and are reported as
+exploratory.
+I did this to avoid moving the goalposts after seeing results, a known source of overstated findings~\citep{simmons2011false,gelman2014crisis}, which matters more when AI coding and research tools make it cheap to run many analyses.
+
+\begin{table}[h]
+\centering\small
+
+\caption{Models and training. Settings are for addition mod 113 unless the last rows say otherwise.}\label{tab:setup}
+\begin{tabular}{@{}p{0.17\linewidth}p{0.4\linewidth}p{0.36\linewidth}@{}}
+\toprule
+ & Transformer & MLP \\
+\midrule
+Architecture & 1 layer, width 128, 4 heads, MLP width 512; inputs $a$, $b$, $=$, prediction at $=$ & 1 hidden layer, embedding width 128 per input, 512 hidden units \\
+Training pairs & 30\% (3{,}830 train, 8{,}939 held out); 40\% matched control & 40\%; 30\% matched control \\
+Steps & 30k (seed 3: 40k retrain); 30k for the 40\% control & 100k at 40\%; 30k at 30\% \\
+Optimizer & \multicolumn{2}{l}{Full-batch AdamW, learning rate $10^{-3}$, weight decay 1.0 (0 in the runs without weight decay)} \\
+Checkpoints & \multicolumn{2}{l}{190 per run, dense early, then log-spaced} \\
+Seeds & \multicolumn{2}{l}{5 per main setting ($S_5$ transformer: 3); 2--3 for some interventions (noted where used)} \\
+Key frequencies & \multicolumn{2}{l}{The 5 with the most power in each run's final token embedding, fixed over training} \\
+Addition mod 59 & 30\%, 60k steps, 5 seeds & 40\%, 100k steps, 5 seeds \\
+$S_5$ (120 elements) & 60\%, 100k steps, 3 seeds (1 generalizes) & 40\%, 100k steps, 5 seeds \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Post hoc checks}\label{app:posthoc}
+These analyses were chosen after seeing the results and are exploratory.
+
+\emph{Commutativity versus the full defect.} Hwang and Park's commutativity violation is the symmetric KL divergence $\tfrac12\big(\mathrm{KL}(p\,\|\,q)+\mathrm{KL}(q\,\|\,p)\big)$ between the softmax predictions $p$ for $(a,b)$ and $q$ for $(b,a)$ (their Appendix A.1, which does not say which pairs they use; I average it over held-out pairs, while their threshold plots use the largest violation over instances, their Appendix B), so my numbers are not directly comparable to their threshold. % moved from Background and Limitations, Dec 18
+
+A version of \citet{hwang2026intrinsic}'s commutativity violation, tracked on the same runs (an analysis chosen after seeing the results), separates what the two
+measures see. In the transformer the defect starts falling before it in 5 of 5 seeds (a median 3.1k steps earlier). In
+the MLP the order flips: the commutativity violation is half gone by the time held-out accuracy passes 50\% in all 8
+measurable runs, while the defect is half done only after it. So the MLP's lag is in the full shift symmetry, not in
+commutativity.
+
+\emph{Why the transformer's certified share declines.}
+Why the transformer's certified share falls after grokking was checked afterwards (post hoc). From its peak to the end
+of training, the shared pattern's margin $M$ grows in 3 of 5 seeds and shrinks only slightly in the other 2, while the
+typical held-out pair's deviation grows in all 5; in 4 of 5 seeds the growing deviation accounts for at least two thirds
+of the change. So the decline comes mainly from held-out pairs drifting away from the shared pattern, not from weight decay
+shrinking the margin. The defect restricted to the correct answer and the runner-up barely regrows (Figure~\ref{fig:decisive}).
+
+\emph{Held-out accuracy before grokking.}
+The transformer runs that never generalize under the normalized-defect penalty answer 70.8--88.0\% of held-out pairs whose swap $(b,a)$ was trained and 0.0--0.1\% of the rest (5 seeds), and on $a+2b$, which has no such swap, held-out accuracy at memorization is 0.1--0.3\% versus 27--29\% for addition. The rule set in advance for this check (every stalled run answers only swap-trained pairs) was met in 8 of 13 runs: the reward runs without weight decay also answer 7.9--8.6\% of the other pairs.
+
+\emph{Fixed cutoffs, a simpler baseline, and swap-disjoint pairs.}
+These three checks were run after the paperreview.ai review of a draft.
+Table~\ref{tab:reviewer} gives, for each setting, when the defect first drops below a fixed cutoff after memorization (no hindsight); the report's 10\% and 50\% onsets for the defect, the mean held-out loss and the negated mean correct-answer margin (correct score minus best wrong score); and the defect's onsets on swap-disjoint held-out pairs (pairs whose swap $(b,a)$ is also held out), measured against that subset's own 50\% accuracy step. With the 0.75 cutoff the matched 30\% MLP control is near $t_{50}$ ($-0.3$ to $+0.6$k), so the fixed-cutoff split is clearest against the 40\% MLP. The held-out loss is half done before $t_{50}$ in every run of all three settings.
+Under Table~\ref{tab:main}'s onset rule, the transformer's held-out loss is half done 1.2--2.6k steps before $t_{50}$, at or before the defect in all 5 seeds (tied in 2), so whether the defect or the loss moves first depends on the rule; that both move before $t_{50}$ in the transformer does not.
+
+\begin{table}[h]
+\centering
+\caption{Robustness checks, addition mod 113, 5 seeds per setting (median [range], k steps relative to $t_{50}$; negative = before). Swap-disjoint onsets are relative to that subset's own 50\% accuracy step. Every onset here uses one rule for all measures and all 5 seeds: the level runs from the value when the training pairs are first memorized to the post-grokking median (explore/defect\_lib30.py). Table~\ref{tab:main} instead starts from the median over steps 500--3{,}000 and counts only onsets after step 3{,}000, which leaves 3 measurable MLP 40\% seeds, so its defect onsets differ (MLP 40\%: $+1.1$; control: $+0.6$). Under that rule the defect rows here reproduce Table~\ref{tab:main} (notes/reviewer-checks-table2rule.md).}\label{tab:reviewer}
+\small
+\begin{tabular}{lccc}
+\toprule
+ & Transformer (30\%) & MLP (40\%) & MLP (30\%, control) \\
+\midrule
+defect $<0.9$ & $-3.0$ [$-5.3$, $-2.7$] & $-0.1$ [$-0.2$, $+0.1$] & $-1.0$ [$-1.2$, $-0.9$] \\
+defect $<0.75$ & $-1.9$ [$-3.5$, $-1.1$] & $+0.6$ [$+0.3$, $+0.7$] & $-0.1$ [$-0.3$, $+0.6$] \\
+defect 50\% onset & $-1.2$ [$-2.6$, $-0.7$] & $+1.3$ [$+0.8$, $+1.6$] & $+1.0$ [$+0.5$, $+2.0$] \\
+held-out loss 10\% / 50\% & $-3.3$ / $-1.0$ & $-1.3$ / $-0.6$ & $-3.5$ / $-1.5$ \\
+correct-answer margin 10\% / 50\% & $-2.9$ / $-0.2$ & $-0.9$ / $+0.7$ & $-2.5$ / $+1.0$ \\
+swap-disjoint defect 50\% onset & $-1.2$ [$-2.9$, $-0.8$] & $+1.3$ [$+0.8$, $+1.6$] & $+1.0$ [$+0.5$, $+2.2$] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\emph{What the defect is picking up.}
+Three further checks, also run after a review, use the same runs (Table~\ref{tab:review2}). First, the held-out defect splits exactly into the spread of held-out pairs around their own average and the mismatch between that average and the training template; the mismatch is at most 0.002 after grokking in every run, so the defect measures disagreement among held-out pairs, not a template that fails to transfer.
+Second, the defect computed on the wrong answers only, with each pair re-centered over them, is nearly the same as the full defect after grokking and keeps the timing split, so the contrast does not come from the correct-answer spike alone.
+Third, a continuous version of the certificate: for each held-out pair, the largest factor $\lambda^*$ by which its deviation $\delta_{a,b}$ can be scaled before the shared pattern plus the scaled deviation stops ranking the correct answer first ($\lambda^*>1$ for every right answer when the template is right). Unlike the certificate, it uses the exact gap for each wrong answer, so it is not conservative. The transformer's answers survive about a doubling of their deviation, the MLPs' a factor of 3.5 to 8.7.
+
+\begin{table}[h]
+\centering
+\caption{What the defect picks up, addition mod 113, 5 seeds per setting (median [range]; after grokking unless noted). Onsets in k steps relative to $t_{50}$, same rule as Table~\ref{tab:reviewer}.}\label{tab:review2}
+\small
+\begin{tabular}{lccc}
+\toprule
+ & Transformer (30\%) & MLP (40\%) & MLP (30\%, control) \\
+\midrule
+spread among held-out pairs & 0.27 [0.22, 0.41] & 0.03 [0.01, 0.03] & 0.06 [0.05, 0.10] \\
+train--held-out mismatch & $\le 0.0002$ & $\le 0.0005$ & $\le 0.0018$ \\
+wrong-answers-only defect & 0.28 [0.24, 0.42] & 0.04 [0.02, 0.04] & 0.07 [0.06, 0.11] \\
+wrong-answers-only 50\% onset & $-1.2$ [$-2.6$, $-0.4$] & $+1.7$ [$+1.2$, $+2.3$] & $+1.3$ [$+0.7$, $+2.9$] \\
+median $\lambda^*$ & 2.5 [1.9, 2.7] & 6.7 [6.4, 8.7] & 4.2 [3.5, 4.4] \\
+share with $\lambda^*>2$ & 0.79 [0.40, 0.91] & 1.00 [1.00, 1.00] & 1.00 [0.98, 1.00] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{More open questions}\label{app:open}
+\begin{itemize}
+\item \emph{Larger scales and other architectures.} I think this research, or at least the concept we are testing, may have consequences for alignment, steering, and interpretability of models if it is continued or probed on larger models and at large compute budgets.
+\item \emph{Why is the MLP's rule not confined to its key frequencies?}
+The non-key part alone still gets 8--98\% of held-out pairs right, even after the key frequencies are widened to include their harmonics $2k$ and $3k$ and every mixed term among them (a wave at one of these frequencies in $a$ times a wave at another in $b$). One way to test whether the 5-frequency split simply fits the transformer better (Section~\ref{sec:race}) is to choose the frequencies per run, as many as needed to explain most of each neuron, and during training rather than at its end, which would also remove the hindsight; the MLP's separate input tables for $a$ and $b$ may matter here.
+\item \emph{Learning a rule versus keeping it once learned.} The output penalty blocks learning from scratch but does not undo it after grokking; this rests on 1--2 seeds and probably needs more to be an analyzable result.
+\item \emph{Does the defect at initialization predict how long it takes to generalize?} One testable hypothesis is that the defect early in training, recorded over many random initializations, may predict which runs generalize better.
+\item \emph{Larger groups and models.} Whether these findings transfer to larger models is out of scope for this report.
+
+\end{itemize}
+
+\section{Additional figures}\label{app:figures}
+\begin{figure}[h]
+\centering\includegraphics[width=\linewidth]{transition_windows.png}
+\caption{
+When each measure changes, in units of each run's $t_{50}$ (bar: 10\% to 90\% of the change; tick: 50\%; thick: median
+seed). Transformer: the defect is half done at $0.94\,t_{50}$ (median), before held-out accuracy ($1.02\,t_{50}$). MLP:
+half done at $1.41\,t_{50}$, after accuracy ($1.00\,t_{50}$). Transformer seed 3 is the 40k retrain. An arrow means the change had not finished by $3\,t_{50}$.}\label{fig:windows}
+\end{figure} % moved from Section 5.2 to make room for the figure under the title (Dec 18)
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{certificate_example.png}\caption{
+The per-pair certificate on made-up scores for 5 answers. (a) The shared pattern puts the correct answer (slot 0) ahead of its best wrong answer by the margin $M=3$. (b) A held-out pair (blue) whose deviation lets one wrong answer gain 2.5 on the correct one: $2.5<M$, so it is certified, and indeed $9>8.5$. (c) A pair whose deviation lets a weaker wrong answer gain 4: it is still answered correctly ($10>8$), but $4>M$, so the certificate cannot vouch for it. Certified answers are always right; right answers need not be certified.}\label{fig:certex}\end{figure}
+\begin{figure}[h]
+\centering\includegraphics[width=\linewidth]{architecture_schematic.png}
+\caption{%
+Where each experiment measures (blue) or changes (red) the two networks, for addition mod $p$. Measured quantities are read off the trained network; changes are extra loss terms during training. The diagram collects every experiment in one picture, but they were not run together: each red change is its own set of runs that adds a single loss term to the standard training setup, so its effect can be compared directly with unchanged runs, and the blue measurements are read off saved checkpoints and do not change training.}\label{fig:arch}
+\end{figure}
+\begin{figure}[h]
+\centering\includegraphics[width=0.85\linewidth]{time_markers_schematic.png}
+\caption{%
+The time markers defined above, drawn on made-up curves. $t_{50}$ is when held-out accuracy passes 50\%. Final values are medians over the checkpoints after grokking
+(held-out accuracy $\ge 99\%$). Both curves share one axis only for display.}\label{fig:markers}
+\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=0.85\linewidth]{defect_across_runs_still.png}
+\caption{%
+Each dot is one run on addition mod 113 (blue: transformer, 30\% data; orange: MLP, 40\% data), shown at the step where its held-out accuracy passes 50\% ($t_{50}$), with a tail for the stretch before it. At $t_{50}$ the transformers' defect has already fallen well below 1, while the MLPs' is still near 1: the defect falls before accuracy rises in transformers and after it in MLPs. Still from the interactive figure on the project page.}\label{fig:across}
+\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{seeds_summary.png}\caption{
+All 5 transformer seeds;
+(c) neurons 0.86 of variance not explained by $a+b$, logits 0.04 (means over seeds; seed 3 is the 40k retrain).}\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{headline_tf_vs_mlp.png}\caption{
+Transformer (left, 30\% data) and MLP (right, 40\% data) on addition mod 113 with weight decay 1.0, 5 seeds each, against training steps from each run's own $t_{50}$ (thousands; bold = the median-$t_{50}$ seed). Rows: held-out accuracy and defect; share of the 512 neurons that push the correct answer up much more on training pairs than on held-out pairs (memorizing neurons); number of frequencies in use; share of each stage's held-out variation not explained by $a+b$. Most of the transformer's defect fall comes before $t_{50}$ and its memorizing neurons are gone about 1k steps after it; most of the MLP's defect fall comes after $t_{50}$, and about 40\% of its neurons still memorize 9k steps later.}\label{fig:headline}\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{symmetry_penalty.png}\caption{
+Symmetry reward:
+$t_{50}$ 1.3--3.8k vs 13--21k (5 runs: reward strength 1, 3 seeds; 0.1, 2 seeds); scrambled control stays at 30\% (2 seeds).}\label{fig:sympen}\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{loss_variants.png}\caption{
+Three symmetry losses added to the cross-entropy in the transformer (addition mod 113, 30\% data): the plain defect, the normalized defect (each pair's margins with its offset and scale removed), and a decisive margin (correct answer against the runner-up only). (a) As rewards, the plain and normalized versions reach 50\% held-out at 1.1k--4.9k steps against 13.2k--20.9k without them (3 seeds each); the decisive reward is no faster (23.7k and 26.9k, 2 seeds). (b) As penalties, the normalized version blocks generalization (best held-out 28\%, 3 seeds), while the plain one still groks (20.5k--24.6k); the single decisive-penalty run is not interpretable. (c) Under the plain penalty the plain defect stays near 1 while the network still generalizes, so the network satisfies that penalty without giving up the rule.}\label{fig:lossvariants}\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{ungrok.png}\caption{
+The output penalty applied to an already grokked transformer (preliminary). It drives the output's top-5 share down to 0.09 (fresh optimizer) or 0.12 (kept optimizer), but held-out accuracy stays high. With a fresh optimizer it never falls below 91.6\% (seed 0) or 96.8\% (seed 1), and returns to 99.8--99.9\% within about 500 steps once the penalty stops; a 10$\times$ stronger penalty (seed 0) gives a lowest of 90.2\%. Keeping the original optimizer state (1 seed) gives the same pattern, never below 93.6\%. From scratch, the same penalty blocks generalization (ending at 21--28\% at $\nu=1$ and 19--24\% at other strengths; Figure~\ref{fig:necessity}). While the penalty is on, the share sits at the flat-spectrum level (0.09) in every Fourier seed and returns to about 0.9 once it stops; the same penalty in random directions never moves it, and held-out accuracy stays at 99.9--100\% (2 seeds).
+}\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{q3_weight_decay.png}\caption{
+Weight decay and the rule, addition mod 113 (3 runs per setup, 5 for the transformer baseline). (a) Held-out accuracy and (b) held-out defect over training; (c) at the end of training, accuracy on held-out pairs whose swap $(b,a)$ was also held out (so a commutativity lookup cannot answer them) against the defect, one point per run. Without weight decay, an MLP at 80\% data reaches about 0.8 on those pairs with a defect of about 0.8; adding a commutativity loss reaches 1.0 but leaves a defect near 0.55; with weight decay or the symmetry reward the defect ends near 0. At 30\% data without weight decay, the symmetry reward makes the MLP generalize (98.3--98.7\%) but not the transformer (24.6--28\%).}\label{fig:q3}\end{figure}
+
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{q5_decisive_defect.png}\caption{
+The defect restricted to the two scores that decide each answer, the correct answer and the runner-up (5 transformer seeds, after grokking; post hoc). The ordinary defect regrows from its lowest point to the end of training (for example 0.14 to 0.35 in seed 1, 0.11 to 0.39 in seed 4), while this decisive defect stays at 0.02--0.08, so most of the regrowth is in scores that do not change the answer.}\label{fig:decisive}\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{robust_defect.png}\caption{
+The plain and the normalized defect. In normally trained transformers the two agree (0.22--0.48 vs 0.22--0.50 at the end, and their onsets differ by at most 0.5k steps). In two runs that penalize symmetry through the plain defect ($\mu=-1$) the plain defect stays at 0.99--1.00 while held-out accuracy still reaches 99\%, and the normalized defect falls to 0.56--0.75; in two control runs that reward a pattern where all wrong answers score equally, the plain defect also stays at 1.00 while the normalized defect falls to 0.12--0.14.
+}\label{fig:robust}\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{irrep_defect.png}\caption{
+Does the token embedding carry a matrix representation of the group? Basis-free linear-action defect over training (0 = fitted matrices that multiply like the group). The figure tracks the embedding of the left input $a$: in the $S_5$ MLPs (3 seeds) its left action ends at 0.00--0.06, while a right action on the same embedding stays at 0.50--0.71, as expected for an input that is multiplied on the left; the right input's embedding shows the mirror image (right action 0.00--0.07; notes/irrep-embed-b.md), the one-sided action of Appendix~\ref{app:s5emb}.
+ On addition mod 113, transformer seed 0 ends at 0.14 and MLP seed 0 at 0.00.}\label{fig:irrep}\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{early_signals.png}\caption{
+What moves before the defect (5 transformer seeds; exploratory). For held-out pairs whose swap $(b,a)$ was not trained, the median rank of the correct answer starts improving at 4.1--9.6k steps; 4 of the 5 key frequencies are among the embedding's top 5 from 1.1--6.8k (key frequencies chosen at the last checkpoint, so hindsight); the size of the weights starts falling at 4.3--6.7k. The defect starts falling (10\%) at 6.3--20.2k, and held-out accuracy passes 50\% at 9.7--25.2k.}\label{fig:early}\end{figure}
+\begin{figure}[h]\centering\includegraphics[width=\linewidth]{trajectories.png}\caption{%
+Each held-out pair followed through training. A pair is right when its margin (correct score minus the best wrong score) is positive; it is \emph{learned for good} from the first checkpoint after which it stays right, and a \emph{forgetting event} is a pair that is right at one checkpoint and wrong at the next, as defined by \citet{toneva2019forgetting}. Following single examples through training is also the idea behind dataset cartography~\citep{swayamdipta2020cartography}. }\end{figure}
+
+\end{document}

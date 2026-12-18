@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Embedding space over training</title>
+<style>/*CSS*/
+.cards{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}.card{border:2px solid #333;background:#fff;padding:6px 10px;min-width:120px}
+.card .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}.card .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+</style></head><body><main>
+<h1>Embedding space over training</h1>
+<p class="lead">Each dot is one number's learned embedding (0 to 112), seen in three directions. Drag to rotate; play through training and compare the scatter during memorization with the end of training. The view opens looking down onto axes 1 and 2.</p>
+<div class="panel">
+<div class="controls"><label>run <select id="run"></select></label><label>color <select id="cm"><option value="k">kn mod 113, top key frequency k</option><option value="n">the number n</option></select></label>
+<span class="hind">axes fitted on the last checkpoint (hindsight)</span></div>
+<div class="controls"><button id="play">play</button><input type="range" id="t" min="0" max="1" value="0"><span>step <span class="num" id="step"></span></span><span class="pill">t50 <span class="num" id="t50"></span></span></div>
+<div class="cards"><div class="card"><div class="k">held-out accuracy</div><div class="v" id="c_a"></div></div>
+<div class="card"><div class="k">equivariance defect</div><div class="v" id="c_d" style="color:#3498db"></div></div>
+<div class="card"><div class="k">variance in these 3 axes</div><div class="v" id="c_v"></div></div>
+<div class="card"><div class="k">zoom vs largest frame</div><div class="v" id="c_z"></div></div></div>
+<div id="box"></div>
+<p class="note">Axes: the 3-D subspace that best carries cos k1, sin k1 and cos k2 of the number n (k1, k2 = the two frequencies with the most power in the final logits), fitted once on the last checkpoint's embeddings and kept fixed, so steps are comparable (from explore/export_viz.py). Each frame is rescaled to fill the box; the zoom card says by how much. Early frames hold little of their variance in these axes (card), so their shape here is partial. MLP: the a-embedding table.</p>
+</div>
+<footer>Data: explore/viz_data/&lt;run&gt;.json (explore/export_viz.py). Form borrowed from the SDL project's 3-D embedding view; no SDL data. Built by explore/explainers/build.py. Text on this page was drafted by an LLM (dashed underline, as on rad.com).</footer>
+</main>
+<script>/*JS*/
+const DATA=/*DATA*/;
+const runSel=document.getElementById("run"),slider=document.getElementById("t");
+DATA.runs.forEach((r,i)=>{const o=document.createElement("option");o.value=i;o.textContent=r.label;runSel.appendChild(o);});
+function R(){return DATA.runs[+runSel.value];}
+const V=view3d(document.getElementById("box"),(ctx,P)=>{const r=R(),t=Math.min(+slider.value,r.frames.length-1),F=r.frames[t],p=F.X.length,cm=document.getElementById("cm").value;axes3d(ctx,P,["axis 1 (~cos k1)","axis 2 (~sin k1)","axis 3 (~cos k2)"]);
+ const pts=F.X.map((q,i)=>({i,s:P(q[0]*.5,q[1]*.5,q[2]*.5)})).sort((a,b)=>b.s[2]-a.s[2]);
+ pts.forEach(o=>{ctx.beginPath();ctx.arc(o.s[0],o.s[1],4.5,0,7);ctx.fillStyle=cm==="n"?numcol(o.i,p):numcol((o.i*r.k)%p,p);ctx.fill();ctx.strokeStyle="#333";ctx.lineWidth=.6;ctx.stroke();});
+ ctx.font="12px Archivo, Helvetica, sans-serif";ctx.fillStyle="#666";ctx.fillText(cm==="n"?"color: n, purple (0) to orange (112)":`color: kn mod 113, k = ${r.k}`,10,20);},{yaw:-0.2,pitch:1.35});
+function draw(){const r=R(),n=r.frames.length;slider.max=n-1;const t=Math.min(+slider.value,n-1),F=r.frames[t];document.getElementById("step").textContent=fmtk(F.step);document.getElementById("t50").textContent=r.t50==null?"never":fmtk(r.t50);
+ document.getElementById("c_a").textContent=(100*F.acc).toFixed(1)+"%";document.getElementById("c_d").textContent=F.defect.toFixed(2);document.getElementById("c_v").textContent=(100*F.share).toFixed(0)+"%";document.getElementById("c_z").textContent="×"+F.zoom.toFixed(1);V.draw();}
+runSel.onchange=()=>{slider.value=0;draw();};document.getElementById("cm").onchange=draw;slider.oninput=draw;player(slider,draw);draw();
+</script></body></html>

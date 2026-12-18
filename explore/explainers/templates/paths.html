@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run paths</title>
+<style>/*CSS*/</style></head><body><main>
+<h1>Run paths</h1>
+<p class="lead">Every run traced through three numbers it logs: training loss, equivariance defect and held-out accuracy (height). The view opens looking along the loss axis (defect across, accuracy up); drag to rotate. The transformer and the MLP take different routes to the same corner.</p>
+<div class="panel">
+<div class="controls"><label>show <select id="show"><option value="both">both architectures</option><option value="transformer">transformer</option><option value="MLP">MLP</option></select></label><button id="play">play</button><input type="range" id="t" min="0" max="100" value="100"><span>up to <span class="num" id="frac"></span> &times; t50</span></div>
+<div class="key"><span style="--c:#ff8c42">transformer (5 seeds; thick = median-t50 seed)</span><span style="--c:#45b7d1">MLP (5 seeds)</span></div>
+<div id="box"></div>
+<p class="note">Axes: training loss (log scale), equivariance defect on held-out pairs (0 = exact rule), held-out accuracy (height). Each run drawn up to the slider's time, measured as step / t50 so seeds that grok at different steps are comparable; a dot marks t50. Read from metrics.npz and defect.npz; nothing computed beyond interpolating the loss onto the defect's checkpoints. Seed 3 of the transformer is the 40k retrain (check 49).</p>
+</div>
+<p>In the transformer the path first moves along the defect axis at the bottom (defect falls while held-out accuracy stays near the commutativity level), then climbs. In the MLP accuracy climbs first and the defect keeps falling afterwards. Timings per seed: figures/transition_windows.png (check 51).</p>
+<footer>Data: runs/&lt;run&gt;/metrics.npz, defect.npz. Form borrowed from the SDL project's run paths; no SDL data. Built by explore/explainers/build.py. Text on this page was drafted by an LLM (dashed underline, as on rad.com).</footer>
+</main>
+<script>/*JS*/
+const DATA=/*DATA*/;
+const slider=document.getElementById("t");
+const lo=DATA.lo,hi=DATA.hi,nx=v=>(Math.log10(Math.max(v,1e-12))-lo)/(hi-lo)-.5;
+const V=view3d(document.getElementById("box"),(ctx,P)=>{axes3d(ctx,P,["training loss (log)","defect","held-out accuracy"]);const show=document.getElementById("show").value,lim=+slider.value/100*DATA.fmax;
+ DATA.runs.filter(r=>show==="both"||r.arch===show).forEach(r=>{ctx.beginPath();let last=null;r.f.forEach((f,i)=>{if(f>lim)return;const q=P(-nx(r.tr[i]),r.d[i]-.5,r.acc[i]-.5);last?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);last=q;});
+  ctx.strokeStyle=r.arch==="transformer"?"#ff8c42":"#45b7d1";ctx.lineWidth=r.rep?3:1.3;ctx.globalAlpha=r.rep?1:.6;ctx.stroke();ctx.globalAlpha=1;
+  const j=r.f.findIndex(f=>f>=1);if(j>=0&&r.f[j]<=lim){const q=P(-nx(r.tr[j]),r.d[j]-.5,r.acc[j]-.5);ctx.beginPath();ctx.arc(q[0],q[1],4,0,7);ctx.fillStyle="#333";ctx.fill();}});
+ ctx.font="11px Archivo, Helvetica, sans-serif";ctx.fillStyle="#666";ctx.fillText(`loss axis runs from 1e${hi.toFixed(1)} (front) to 1e${lo.toFixed(1)}`,10,20);},{yaw:-1.45,pitch:0.12,zoom:0.62});
+function draw(){document.getElementById("frac").textContent=(+slider.value/100*DATA.fmax).toFixed(2);V.draw();}
+document.getElementById("show").onchange=draw;slider.oninput=draw;
+document.getElementById("play").onclick=(()=>{let tm=null;return e=>{if(tm){clearInterval(tm);tm=null;e.target.textContent="play";return;}if(+slider.value>=100)slider.value=0;e.target.textContent="pause";tm=setInterval(()=>{slider.value=+slider.value+1;draw();if(+slider.value>=100){clearInterval(tm);tm=null;e.target.textContent="play";}},60);};})();
+draw();
+</script></body></html>
